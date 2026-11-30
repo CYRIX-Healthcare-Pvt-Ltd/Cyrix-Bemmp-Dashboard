@@ -95,16 +95,17 @@ and shared through Supabase Storage.
   [Cyrix-KPI 0060–0062](https://github.com/CYRIX-Healthcare-Pvt-Ltd/Cyrix-KPI/tree/main/supabase/migrations)
   (`is_admin` renamed `bemmp_is_admin` there).
 - `0010` onward came after the move and are applied to the shared project
-  from here, by hand (`0092` as of 26 Nov 2026):
+  from here, by hand (`0095` as of 30 Nov 2026):
 
   | Migrations | What they cover |
   |---|---|
   | 0010–0011 | Uttar Pradesh tracker, Cyra per person |
   | 0012–0013, 0051, 0072, 0077–0079, 0081–0082, 0084 | The Medtronic call tracker |
   | 0014 | PM checklist |
-  | 0015–0071, 0073–0076, 0083, 0085–0089, 0092 | The quotation tracker: steps, roles, photos, mails, templates, transfers, stock requests |
+  | 0015–0071, 0073–0076, 0083, 0085–0089, 0092–0093 | The quotation tracker: steps, roles, photos, mails, templates, transfers, stock requests |
   | 0080 | Tracker history skips sync |
   | 0090–0091 | Care 360 sharing and the AMC/CAMC asset master |
+  | 0094–0095 | Care 360 ticket tracker: ticket status, status upload, Pending Call - Master columns |
 
   Quotation mail goes through KPI's `qt-mail` edge function. Run a migration
   with
