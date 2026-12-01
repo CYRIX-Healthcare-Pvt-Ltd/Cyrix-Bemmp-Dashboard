@@ -660,6 +660,21 @@ function Cell({ value, kind, options, tones, disabled, onCommit, autoFocus, onDo
       </select>
     );
   }
+  // Text opens as tall as what is in it, growing as it is typed (the user, 1 Dec: "on click it is getting small").
+  if (kind === 'text') {
+    const fit = (el) => { if (el) { el.style.height = 'auto'; el.style.height = `${el.scrollHeight + 2}px`; } };
+    return (
+      <textarea
+        {...common}
+        ref={fit}
+        rows={1}
+        className={`${common.className} cell-text`}
+        onChange={(e) => { setDraft(e.target.value); fit(e.currentTarget); }}
+        onFocus={(e) => { const n = e.currentTarget.value.length; e.currentTarget.setSelectionRange(n, n); }}
+        onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); e.currentTarget.blur(); } }}
+      />
+    );
+  }
   return (
     <input
       {...common}
@@ -1912,13 +1927,38 @@ export default function MeetingTab({
    * is scrolled down cannot leave the window past the end showing
    * nothing on a table that plainly has rows in it.
    */
-  const first = Math.max(0, Math.floor(scrollTop / ROW_H) - OVERSCAN);
-  const count = Math.ceil(boxH / ROW_H) + OVERSCAN * 2;
+  /*
+   * Rows of their own height (the user, 1 Dec: Care 360's Resolution Summary wrapped in full, "each row height may be
+   * different"). Each drawn row is measured; one not yet drawn counts as ROW_H. The spacers are the sums above and
+   * below the window, so the scrollbar stays true as rows are met.
+   */
+  const heights = useRef(new Map());
+  const [heightTick, setHeightTick] = useState(0);
+  const tickQueued = useRef(false);
+  const measureRow = useCallback((ticket) => (el) => {
+    if (!el) return;
+    const h = el.offsetHeight;
+    if (h && Math.abs((heights.current.get(ticket) ?? 0) - h) > 1) {
+      heights.current.set(ticket, h);
+      if (!tickQueued.current) { tickQueued.current = true; requestAnimationFrame(() => { tickQueued.current = false; setHeightTick((n) => n + 1); }); }
+    }
+  }, []);
+  const tops = useMemo(() => {
+    // A row not yet drawn counts as the average of those that have been, so a jump lands near where it should.
+    let sum = 0; for (const h of heights.current.values()) sum += h;
+    const guess = heights.current.size ? sum / heights.current.size : ROW_H;
+    const a = new Float64Array(visible.length + 1);
+    for (let i = 0; i < visible.length; i += 1) a[i + 1] = a[i] + (heights.current.get(visible[i].ticket) ?? guess);
+    return a;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visible, heightTick]);
+  const rowAt = (y) => { let lo = 0; let hi = visible.length; while (lo < hi) { const m = (lo + hi) >> 1; if (tops[m + 1] <= y) lo = m + 1; else hi = m; } return lo; };
+  const first = Math.max(0, rowAt(scrollTop) - OVERSCAN);
   const start = Math.min(first, Math.max(0, visible.length - 1));
-  const end = Math.min(visible.length, start + count);
+  const end = Math.min(visible.length, rowAt(scrollTop + boxH) + 1 + OVERSCAN);
   const window_ = visible.slice(start, end);
-  const before = start;
-  const after = Math.max(0, visible.length - end);
+  const before = tops[start] ?? 0;
+  const after = Math.max(0, (tops[visible.length] ?? 0) - (tops[end] ?? 0));
 
   /*
    * The tracker as a spreadsheet.
@@ -2459,11 +2499,11 @@ export default function MeetingTab({
             </thead>
             <tbody>
               {/* The height of everything above the window. */}
-              {before > 0 && <tr className="spacer" style={{ height: before * ROW_H }} />}
+              {before > 0 && <tr className="spacer" style={{ height: before }} />}
               {window_.map((r) => {
                 const note = notes.get(r.ticket);
                 return (
-                  <tr key={r.ticket}>
+                  <tr key={r.ticket} ref={measureRow(r.ticket)}>
                     {/* One cell per heading, from the same list the headings
                         come from — the columns somebody chose to see, in
                         their order. A body row out of step with its heading
@@ -2573,7 +2613,7 @@ export default function MeetingTab({
                   </tr>
                 );
               })}
-              {after > 0 && <tr className="spacer" style={{ height: after * ROW_H }} />}
+              {after > 0 && <tr className="spacer" style={{ height: after }} />}
             </tbody>
           </table>
 

@@ -3583,6 +3583,8 @@ tr:hover .row-form, .row-form:focus-visible { opacity: 1; }
 }
 /* Care 360 (the user, 28 Nov): what the team types is shown in full — no three-line stop, no ceiling on the width. */
 .meeting-table.is-care td.entry .grid-cell { display: block; -webkit-line-clamp: unset; line-clamp: none; overflow: visible; }
+/* And wrapped in full: no two-line stop either; each row as tall as its text (the user, 1 Dec). */
+
 .meeting-table.is-care th.entry, .meeting-table.is-care td.entry { max-width: none; }
 /* An editor is not clamped — you have to see all of what you are
    changing, and it is one cell rather than nine hundred. */
@@ -3825,6 +3827,9 @@ body.is-resizing * { cursor: col-resize !important; }
  */
 .meeting-table tbody td { vertical-align: middle; }
 .meeting-table tbody tr { height: 52px; }
+/* Care 360 wraps in full, each row as tall as its text; rows are measured (the user, 1 Dec). */
+.meeting-table.is-care tbody tr { height: auto; min-height: 52px; }
+.meeting-table.is-care td.entry .grid-cell-text { display: block; -webkit-line-clamp: unset; line-clamp: none; overflow: visible; max-height: none; }
 .meeting-table tbody td.entry { padding-top: 3px; padding-bottom: 3px; }
 
 /* Long values in the read-only columns cannot set the height either. */
@@ -4473,3 +4478,5 @@ button.drill-stat:disabled { cursor: default; opacity: .55; }
 .rl-pop-tl p { margin: 2px 0 0; color: var(--text-secondary); font-size: 12.5px; white-space: pre-line; }
 .rl-pop-tl time, .rl-pop-by { font-size: 12px; color: var(--text-secondary); white-space: nowrap; }
 @media (max-width: 640px) { .rl-pop-facts { grid-template-columns: minmax(0, 1fr); } .rl-pop-tl li { grid-template-columns: 12px minmax(0, 1fr); } .rl-pop-tl time { grid-column: 2; } }
+/* A text cell edits in a box as tall as its text (1 Dec). */
+textarea.cell.cell-text { resize: none; overflow: hidden; white-space: pre-wrap; line-height: 1.35; font: inherit; display: block; }
