@@ -2593,12 +2593,20 @@ function useSend(r, onDone) {
   return { go, box, err, show, at, need };
 }
 
-function Choice({ options, value, onChange }) {
+function Choice({ options, value, onChange, main }) {
+  const big = (list) => list.map(([id, label, tone, role]) => (
+    <button key={id} type="button" className="pm-choice" data-tone={tone ?? 'good'} data-role={role} aria-pressed={value === id} onClick={() => onChange(id)}>{label}</button>
+  ));
+  if (!main) return <div className="qt-choices" role="tablist">{big(options)}</div>;
+  // Main ways big on top (an odd first one full width), the rest a small row under them.
   return (
-    <div className="qt-choices" role="tablist">
-      {options.map(([id, label, tone, role]) => (
-        <button key={id} type="button" className="pm-choice" data-tone={tone ?? 'good'} data-role={role} aria-pressed={value === id} onClick={() => onChange(id)}>{label}</button>
-      ))}
+    <div className="qt-choice-a" role="tablist">
+      <div className={`qt-choice-main${main.length % 2 ? ' is-odd' : ''}`}>{big(main)}</div>
+      <div className="qt-choice-side">
+        {options.map(([id, label, tone, role]) => (
+          <button key={id} type="button" className="qt-side-choice" data-tone={tone ?? 'good'} data-role={role} aria-pressed={value === id} onClick={() => onChange(id)}>{label}</button>
+        ))}
+      </div>
     </div>
   );
 }
@@ -2701,7 +2709,7 @@ function CoordInitial({ r, onDone }) {
   const pick = (c) => { set('contract', c); setA(c === 'CAMC' ? 'camc_pr' : (x) => (x === 'camc_pr' || x === 'itr' ? 'to_purchase' : x)); };
   const p = { action: a, note: v.note, item_code: v.item_code, vendor: v.vendor, rate: v.rate === '' ? null : Number(v.rate), tax: v.tax === '' ? null : Number(v.tax), ...(both ? { contract: v.contract } : {}), ...(a === 'close' ? { pr_no: v.pr_no, pr_date: v.pr_date } : {}), ...(a === 'itr' ? { itr_no: v.itr_no, itr_date: v.itr_date, approved_qty: Number(v.approved_qty) } : {}) };
   // Remarks on every action (the user, 19 Nov; 0074).
-  const needContract = () => s.need([[!both || v.contract, 'Choose the contract.'], [a === 'to_purchase' || a === 'itr' || v.note, 'Write the remarks.']]); // Send to Purchase: remarks optional (the user, 25 Nov; 0089).
+  const needContract = () => s.need([[!both || v.contract, 'Choose the contract.'], [a === 'to_purchase' || a === 'itr' || a === 'to_quote' || v.note, 'Write the remarks.']]); // Send to Purchase: remarks optional (the user, 25 Nov; 0089).
   return (
     <>
       {both && (
@@ -2710,9 +2718,11 @@ function CoordInitial({ r, onDone }) {
         </Field>
       )}
       <div className={both && !v.contract ? 'qt-faded' : undefined}>
-      <Choice value={a} onChange={setA} options={camc
-        ? [['camc_pr', 'Send to PR', 'good', 'coordinator'], ['itr', 'From stock - ITR', 'good', 'coordinator'], ['hold', 'Hold', 'good', 'coordinator'], ['ask_tl', 'Clarify with Team Lead', 'good', 'team_lead'], ['close', 'Close', 'bad']]
-        : [['to_purchase', 'Ask Purchase for rates', 'good', 'purchase'], ['sap', 'SAP rate', 'good', 'coordinator'], ['hold', 'Hold', 'good', 'coordinator'], ['ask_tl', 'Clarify with Team Lead', 'good', 'team_lead'], ['close', 'Close', 'bad']]} />
+      {/* Ways forward big on top, side actions small below (the user, 1 Dec: option A). */}
+      <Choice value={a} onChange={setA} main={camc
+        ? [['camc_pr', 'Send to PR', 'good', 'coordinator'], ['itr', 'From stock - ITR', 'good', 'coordinator']]
+        : [['to_purchase', 'Ask Purchase for rates', 'good', 'purchase'], ['sap', 'SAP rate', 'good', 'coordinator'], ['to_quote', 'Create quotation', 'good', 'engineer']]}
+        options={[['hold', 'Hold', 'good', 'coordinator'], ['ask_tl', 'Clarify with Team Lead', 'good', 'team_lead'], ['close', 'Close', 'bad']]} />
       </div>
       {a === 'sap' && (
         <div className="qt-grid qt-sap">
@@ -2747,6 +2757,7 @@ function CoordInitial({ r, onDone }) {
       {a === 'hold' && <button type="button" data-role="coordinator" className="mt-go" onClick={() => needContract() && s.go(`Put ${r.no} on hold?`, [v.note], 'Hold', p, `${r.no} is on hold.`)}>Hold</button>}
       {a === 'itr' && <button type="button" data-role="coordinator" className="mt-go" onClick={() => needContract() && s.need([[v.itr_no, 'Write the ITR no.'], [v.itr_date, 'Choose the ITR date.'], [v.item_code, 'Write the item code.'], [Number(v.approved_qty) > 0, 'Write the approved qty.']]) && s.go(`Complete ${r.no} from stock?`, [`ITR ${v.itr_no} · ${dayText(v.itr_date)}`, `Item ${v.item_code} × ${v.approved_qty}`, v.note], 'Complete', p, `${r.no} completed from stock.`)}>Complete from stock</button>}
       {a === 'camc_pr' && <button type="button" data-role="coordinator" className="mt-go" onClick={() => needContract() && s.go(`Send ${r.no} to PR?`, ['CAMC: no pricing, straight to PR.'], 'Send to PR', p, `${r.no} is at PR.`)}>Send to PR</button>}
+      {a === 'to_quote' && <button type="button" data-role="engineer" className="mt-go" onClick={() => needContract() && s.go(`Create the quotation for ${r.no}?`, ['Purchase rates skipped.'], 'Create quotation', p, `${r.no} is at Quotation.`)}>Create quotation</button>}
       {a === 'to_purchase' && <button type="button" data-role="purchase" className="mt-go" onClick={() => needContract() && s.go(`Send ${r.no} to Purchase?`, ['Purchase gives the rates.'], 'Send', p, `${r.no} sent to Purchase.`)}>Send to Purchase</button>}
       {a === 'ask_tl' && <button type="button" data-role="team_lead" className="mt-go" onClick={() => s.need([[!both || v.contract, 'Choose the contract.'], [v.note, 'Write the question.']]) && s.go(`Clarify ${r.no} with the Team Lead?`, [r.team_lead_name, v.note], 'Send', p, `Sent to ${r.team_lead_name ?? 'the Team Lead'}.`)}>Clarify with Team Lead</button>}
       {a === 'close' && <button type="button" className="mt-go qt-btn-bad" onClick={() => s.need([...(both ? [[v.contract, 'Choose the contract.']] : []), [v.note, 'Write the reason.']]) && s.go(`Close ${r.no}?`, [person(r.engineer_name, r.engineer_code), [both && v.contract, v.pr_no && `PR ${v.pr_no}`, v.pr_date && dayText(v.pr_date)].filter(Boolean).join(' · ') || null, v.note], 'Close', p, `${r.no} closed.`, 'bad')}>Close the request</button>}
