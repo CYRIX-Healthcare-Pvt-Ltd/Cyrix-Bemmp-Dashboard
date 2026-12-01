@@ -4926,7 +4926,7 @@ function YellowMaker({ r, start, onClose, onMade }) {
   const doc = (forSave) => {
     const ref = roleOf('ref'); const date = roleOf('date');
     return {
-      v: 2, tpl: q.tpl, tplPath: q.tplPath, Y, f: q.f, rows: q.rows, gst: Number(q.gst), lump: q.lump, clientOwn: q.clientOwn,
+      v: 2, tpl: q.tpl, tplPath: q.tplPath, Y, f: q.f, rows: q.rows, gst: Number(q.gst), lump: q.lump, clientOwn: q.clientOwn, hide: q.hide ?? [],
       ...(Array.isArray(q.terms) ? { terms: q.terms.map((t) => t.trim()).filter(Boolean), termsOrig: q.termsOrig } : {}),
       ...(Array.isArray(q.tsec) ? { tsec: q.tsec.map((s) => ({ head: s.head, items: s.items.map((t) => t.trim()).filter(Boolean) })), tsecOrig: q.tsecOrig } : {}),
       // Each item's words kept as one line too, for the search of Quotations.
@@ -5112,10 +5112,17 @@ function YellowMaker({ r, start, onClose, onMade }) {
           <aside className="qt-maker-side">
             {Y.price && (
               <div className="qt-maker-sum">
-                <p><span>Total</span><b>{money(totals.total) || '₹0'}</b></p>
-                <p><span>GST {Number(q.gst) || 0}%</span><b>{money(totals.tax) || '₹0'}</b></p>
-                <p className="qt-maker-grand"><span>Grand total</span><b>{money(totals.with) || '₹0'}</b></p>
-                <small>{inWords(totals.with)}</small>
+                {/* Each figure can be taken off the quotation and put back (the user, 1 Dec). */}
+                {[['total', 'Total', money(totals.total) || '₹0'], ['tax', `GST ${Number(q.gst) || 0}%`, money(totals.tax) || '₹0'], ['with', 'Grand total', money(totals.with) || '₹0'], ['words', 'In words', inWords(totals.with)]].map(([k, label, val]) => {
+                  const off = (q.hide ?? []).includes(k);
+                  const flip = () => set('hide', off ? (q.hide ?? []).filter((x) => x !== k) : [...(q.hide ?? []), k]);
+                  return (
+                    <div key={k} className={`qt-maker-fig${k === 'with' ? ' qt-maker-grand' : ''}${k === 'words' ? ' is-words' : ''}${off ? ' is-off' : ''}`}>
+                      <span>{label}</span><b>{val}</b>
+                      <button type="button" className="qt-maker-fig-x" onClick={flip} aria-label={off ? `Show ${label}` : `Remove ${label}`} title={off ? 'Show on the quotation' : 'Remove from the quotation'}>{off ? '+' : '×'}</button>
+                    </div>
+                  );
+                })}
               </div>
             )}
             <Err text={err} at={at} />

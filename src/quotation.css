@@ -950,6 +950,12 @@ button.qt-qstate { cursor: pointer; }
 .qt-maker-grand { padding-top: 6px; border-top: 1px solid var(--border); font-size: 15px !important; }
 .qt-maker-grand b { font-size: 18px; font-weight: 800; }
 .qt-maker-sum small { font-size: 12px; color: var(--text-secondary); }
+.qt-maker-fig { display: grid; grid-template-columns: auto minmax(0, 1fr) 24px; align-items: baseline; gap: 8px; font-size: 13px; color: var(--text-secondary); }
+.qt-maker-fig b { text-align: right; }
+.qt-maker-fig.is-words b { font-size: 12px; font-weight: 500; color: var(--text-secondary); }
+.qt-maker-fig.is-off span, .qt-maker-fig.is-off b { text-decoration: line-through; opacity: .45; }
+.qt-maker-fig-x { width: 24px; height: 24px; border-radius: 999px; border: 1px solid var(--border); background: transparent; color: var(--text-secondary); font-size: 15px; line-height: 1; cursor: pointer; align-self: center; }
+.qt-maker-fig-x:hover { color: var(--text-primary); border-color: var(--text-secondary); }
 .qt-maker-go { display: grid; grid-template-columns: auto 1fr; gap: 10px; align-items: stretch; }
 
 @media (max-width: 640px) {
