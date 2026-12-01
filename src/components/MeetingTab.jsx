@@ -4,7 +4,7 @@ import { writeSheet, saveBlob } from '../data/xlsx.js';
 import { supabase } from '../data/supabase.js';
 import { trackerSummary } from '../data/summary.js';
 import TrackerSummary from './TrackerSummary.jsx';
-import RevivePopup, { normRl, rlStatusLabel } from './RevivePopup.jsx';
+import RevivePopup, { normRl, rlStatusLook } from './RevivePopup.jsx';
 import {
   ALL_FIELDS, BLANK, BLANK_LABEL, MEETING_FIELDS, applyFilters, asChoice, holdRows,
   buildChoices, computeField, ensureRows, exportColumns, fieldsFor, filterField, isComputed,
@@ -823,7 +823,7 @@ function EntryDialog({ ticket, note, types, canEdit, onCommit, onClose, subtitle
                 <span>{f.label}</span>
                 {isComputed(f.key) ? (
                   <span className="field-computed">
-                    {shownValue(f.key, computeField(f.key, note)) ?? '—'}
+                    {f.key === 'rl_status' && note?.rl_status_tones?.length ? <RlStatus tones={note.rl_status_tones} /> : (shownValue(f.key, computeField(f.key, note)) ?? '—')}
                     <em>worked out from the dates</em>
                   </span>
                 ) : (
@@ -1518,8 +1518,9 @@ export default function MeetingTab({
             const n = loaded.get(r.ticket);
             const rl = rlFor(links, r.ticket, n?.rl_code);
             if (rl) {
-              const label = [...new Set(rl.found.map((x) => rlStatusLabel(x.status, x.closure)))].join(', ');
-              loaded.set(r.ticket, { ...(n ?? {}), rl_code: n?.rl_code ?? rl.codes.join(', '), rl_given: rl.given, rl_back: rl.back, rl_status_label: label });
+              const tones = [...new Map(rl.found.map((x) => rlStatusLook(x.status, x.closure))).entries()];
+              const label = tones.map(([l]) => l).join(', ');
+              loaded.set(r.ticket, { ...(n ?? {}), rl_code: n?.rl_code ?? rl.codes.join(', '), rl_given: rl.given, rl_back: rl.back, rl_status_label: label, rl_status_tones: tones });
             }
           }
         } catch { /* the tracker without them */ }
@@ -2512,7 +2513,7 @@ export default function MeetingTab({
                                 way to type it. See COMPUTED in data/meeting.js. */}
                             {isComputed(f.key) ? (
                               <span className="cell-computed">
-                                {shownValue(f.key, computeField(f.key, note)) ?? '—'}
+                                {f.key === 'rl_status' && note?.rl_status_tones?.length ? <RlStatus tones={note.rl_status_tones} /> : (shownValue(f.key, computeField(f.key, note)) ?? '—')}
                               </span>
                             ) : (
                               <GridCell
@@ -2620,4 +2621,9 @@ function SortMark({ active, dir }) {
       <path className={active && dir === 'desc' ? 'is-on' : undefined} d="M4 12.5 0.8 8.4H7.2Z" />
     </svg>
   );
+}
+
+/** The Revive Lab status, each in its colour as the Revive Lab history shows it (the user, 1 Dec). */
+function RlStatus({ tones }) {
+  return tones.map(([l, c], i) => <span key={l} style={{ color: c }}>{i ? ', ' : ''}{l}</span>);
 }

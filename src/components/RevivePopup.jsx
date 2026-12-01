@@ -30,6 +30,7 @@ export function normRl(v) {
 
 /** A request's status as the Revive Lab names it, for the trackers' Revive Lab status column. */
 export const rlStatusLabel = (status, closure) => look({ status, closure })[0];
+export const rlStatusLook = (status, closure) => look({ status, closure });
 
 const when = (v, time = true) => (v ? new Date(v).toLocaleString('en-IN', {
   day: 'numeric', month: 'short', year: 'numeric', ...(time ? { hour: 'numeric', minute: '2-digit' } : {}), timeZone: 'Asia/Kolkata',
@@ -89,16 +90,17 @@ export default function RevivePopup({ code, onClose }) {
                 {fact('Expected by', t.expected_by ? when(t.expected_by, false) : null)}
               </div>
               <section className="rl-pop-side">
+              {/* Latest on top, marked Now, a line joining the steps down to the first (the user, 1 Dec). */}
               <h3 className="rl-pop-h">History</h3>
               <ul className="rl-pop-tl">
-                {t.events.map((e, i) => {
+                {[...t.events].sort((a, b) => Date.parse(b.at) - Date.parse(a.at)).map((e, i) => {
                   const [l, c] = e.kind === 'status' ? (STATUS[e.status] ?? [e.status, '#64748b']) : [KIND[e.kind] ?? e.kind, '#94a3b8'];
                   return (
                     // eslint-disable-next-line react/no-array-index-key
-                    <li key={i}>
-                      <i style={{ background: c }} />
+                    <li key={i} className={i === 0 ? 'now' : undefined} style={{ '--c': c }}>
+                      <i />
                       <div>
-                        <b>{l}</b>{e.by ? <span className="rl-pop-by"> · {e.by}</span> : null}
+                        <b>{l}</b>{i === 0 && <span className="rl-pop-now">Now</span>}{e.by ? <span className="rl-pop-by"> · {e.by}</span> : null}
                         {e.note && <p>{e.note}</p>}
                       </div>
                       <time>{when(e.at)}</time>
