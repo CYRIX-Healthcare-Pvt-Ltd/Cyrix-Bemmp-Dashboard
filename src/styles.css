@@ -4213,6 +4213,14 @@ select.cell.tone-slate, select.cell option.tone-slate { color: var(--text-second
 .care-single th.num, .care-single td.num { text-align: center; }
 .care-single th:first-child { width: 20%; min-width: 160px; }
 .care-single td:first-child { white-space: normal; }
+/* Headings centred both ways (the user, 1 Dec: "justify centre"). */
+.care-grid.care-single thead th { vertical-align: middle; }
+.care-grid.care-single thead th.num { text-align: center !important; }
+/* State then Facility (the user, 1 Dec): the facility gets the room and wraps. */
+.care-single.care-cust { min-width: 1180px; }
+.care-single.care-cust th:first-child { width: 11%; min-width: 100px; }
+.care-single.care-cust th:nth-child(2) { width: 24%; }
+.care-single.care-cust td:nth-child(2) { white-space: normal; }
 
 /* Care 360 summary cards: compact, at the right of the sub-tab row (or the top of the page). */
 .drill-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
@@ -4388,7 +4396,9 @@ button.drill-stat:disabled { cursor: default; opacity: .55; }
 .multi-pick-btn.has-value { color: var(--text-primary); font-weight: 600; border-color: color-mix(in srgb, var(--series-1) 45%, var(--baseline)); }
 .multi-pick-btn .chev { flex: none; transition: transform 0.15s; }
 .multi-pick-btn .chev.up { transform: rotate(180deg); }
-.multi-pick-list { margin-top: 6px; padding: 8px; border-radius: 14px; border: 1px solid var(--gridline); background: var(--surface); }
+/* The list opens over what is below, in its own column, not across the row (the user, 1 Dec: "why clicking on this extending"). */
+.multi-pick { position: relative; }
+.multi-pick-list { position: absolute; left: 0; right: 0; top: 100%; z-index: 40; margin-top: 6px; padding: 8px; border-radius: 14px; border: 1px solid var(--gridline); background: var(--surface); box-shadow: 0 12px 32px -12px rgba(0, 0, 0, 0.35); }
 .multi-pick-find { width: 100%; margin-bottom: 6px; padding: 7px 12px; border-radius: 999px; border: 1px solid var(--baseline); background: var(--surface); color: var(--text-primary); font: inherit; font-size: 13.5px; }
 .multi-pick-options { max-height: 240px; overflow-y: auto; display: flex; flex-direction: column; }
 .multi-pick-option { display: flex; align-items: center; gap: 10px; padding: 7px 6px; border-radius: 8px; font-size: 14px; color: var(--text-primary); cursor: pointer; text-transform: none; letter-spacing: normal; font-weight: 400; }
@@ -4396,9 +4406,9 @@ button.drill-stat:disabled { cursor: default; opacity: .55; }
 .multi-pick-option input { width: 16px; height: 16px; flex: none; accent-color: var(--series-1); }
 .multi-pick-clear { margin-top: 6px; font-size: 13px; }
 
-/* Filters: two a row, an opened list takes the row (the user, 28 Nov). */
+/* Filters: two a row. */
 .filter-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 10px; }
-.filter-grid .multi-pick.is-open { grid-column: 1 / -1; }
+.filter-grid .multi-pick.is-open { z-index: 41; }
 .multi-pick-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; }
 .multi-pick-head label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .multi-pick-btn { padding: 8px 12px; font-size: 13.5px; }
