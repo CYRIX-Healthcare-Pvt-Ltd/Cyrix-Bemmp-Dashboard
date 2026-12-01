@@ -73,12 +73,20 @@ export default function CareReport({ ds, filters, assets, uptimeAssets = null, t
   const monthWise = by === 'month';
   const [mwRows, setMwRows] = useState('state');
   const [mwMeasure, setMwMeasure] = useState('ftfrA');
-  const report = useMemo(
-    () => (month && !contractWise && !monthWise
+  // Consolidated (the user, 1 Dec: "consolidated before state ... i took apr to oct, so total consolidated not
+  // comparison"): the State wise table over the whole From – To as one period.
+  const consolidated = monthWise && mwRows === 'consolidated';
+  const report = useMemo(() => {
+    if (!month) return null;
+    if (consolidated) {
+      const lo = Math.min(month.from, against?.from ?? month.from);
+      const whole = { key: 'span', label: '', from: lo, to: month.to };
+      return withUptime(ds, filters, uptimeAssets, careReport(ds, filters, { month: whole, against: null, jobType, by: 'state', status: ticketStatus }), { month: whole, against: null, by: 'state' });
+    }
+    return !contractWise && !monthWise
       ? withUptime(ds, filters, uptimeAssets, careReport(ds, filters, { month, against, jobType, by, status: ticketStatus }), { month, against, by })
-      : null),
-    [ds, filters, month, against, jobType, by, ticketStatus, uptimeAssets, monthWise],
-  );
+      : null;
+  }, [ds, filters, month, against, jobType, by, ticketStatus, uptimeAssets, monthWise, consolidated]);
   // FTFR by AMC / CAMC, month by month From → To, like their own FTFR sheet (the user, 26 Nov).
   const span = useMemo(() => {
     if (!month) return [];
@@ -96,16 +104,16 @@ export default function CareReport({ ds, filters, assets, uptimeAssets = null, t
     [ds, filters, uptimeAssets, span, contractWise],
   );
   const mw = useMemo(
-    () => (monthWise && span.length ? careMonthWise(ds, filters, uptimeAssets, span, { jobType, by: mwRows, contracts: assets }) : null),
-    [ds, filters, uptimeAssets, span, jobType, mwRows, monthWise, assets],
+    () => (monthWise && !consolidated && span.length ? careMonthWise(ds, filters, uptimeAssets, span, { jobType, by: mwRows, contracts: assets }) : null),
+    [ds, filters, uptimeAssets, span, jobType, mwRows, monthWise, consolidated, assets],
   );
   const measures = MONTH_MEASURES.filter((m) => m.key !== 'uptimeA' || mw?.hasUptime);
   const measure = measures.find((m) => m.key === mwMeasure) ?? measures[0];
   if (!month || (!contractWise && !monthWise && !report)) return <div className="panel"><p className="empty">No calls in this export.</p></div>;
 
   const A = month.label; const B = against?.label ?? '–';
-  const cmp = Boolean(against) && against.key !== month.key;
-  const first = by === 'facility' ? 'Facility' : 'State';
+  const cmp = !consolidated && Boolean(against) && against.key !== month.key;
+  const first = by === 'facility' && !consolidated ? 'Facility' : 'State';
   const splits = report ? splitsOf(report) : [];
   const shown = pendOpen ? splits : [];
   const up = Boolean(report?.hasUptime);
@@ -191,7 +199,24 @@ export default function CareReport({ ds, filters, assets, uptimeAssets = null, t
         </div>
       </div>
 
-      {!contractWise && !monthWise && (
+      {monthWise && (consolidated || mw) && (
+        <div className="care-mw-controls">
+          <div className="segmented care-mw-rows" role="tablist" aria-label="Rows">
+            {[['consolidated', 'Consolidated'], ['state', 'State'], ['facility', 'Customer'], ...(assets ? [['contract', 'Contract']] : []), ['engineer', 'Engineer']].map(([id, label]) => (
+              <button key={id} type="button" role="tab" aria-selected={mwRows === id} onClick={() => setMwRows(id)}>{label}</button>
+            ))}
+          </div>
+          {!consolidated && (
+            <div className="segmented care-mw-measure" role="tablist" aria-label="Measure">
+              {measures.map((m) => (
+                <button key={m.key} type="button" role="tab" aria-selected={measure.key === m.key} onClick={() => setMwMeasure(m.key)}>{m.short ?? m.label}</button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {((!contractWise && !monthWise) || (consolidated && report)) && (
       <div className="summary-scroll">
         <table className={`summary-grid care-grid${cmp ? '' : ' care-single'}`}>
           {cmp ? (
@@ -303,20 +328,8 @@ export default function CareReport({ ds, filters, assets, uptimeAssets = null, t
       </div>
       )}
 
-      {monthWise && mw && (
+      {monthWise && !consolidated && mw && (
         <>
-          <div className="care-mw-controls">
-            <div className="segmented care-mw-rows" role="tablist" aria-label="Rows">
-              {[['state', 'State'], ['facility', 'Customer'], ...(assets ? [['contract', 'Contract']] : []), ['engineer', 'Engineer']].map(([id, label]) => (
-                <button key={id} type="button" role="tab" aria-selected={mwRows === id} onClick={() => setMwRows(id)}>{label}</button>
-              ))}
-            </div>
-            <div className="segmented care-mw-measure" role="tablist" aria-label="Measure">
-              {measures.map((m) => (
-                <button key={m.key} type="button" role="tab" aria-selected={measure.key === m.key} onClick={() => setMwMeasure(m.key)}>{m.short ?? m.label}</button>
-              ))}
-            </div>
-          </div>
           <div className="summary-scroll">
             <table className="summary-grid care-grid care-mw">
               <thead>
