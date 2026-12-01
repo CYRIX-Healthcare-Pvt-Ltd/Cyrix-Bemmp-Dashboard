@@ -71,7 +71,7 @@ export default function CareReport({ ds, filters, assets, uptimeAssets = null, t
   const contractWise = by === 'contract';
   // Month wise (the user, 27 Nov): every month From → To, rows State or Customer, one measure at a time on screen.
   const monthWise = by === 'month';
-  const [mwRows, setMwRows] = useState('state');
+  const [mwRows, setMwRows] = useState('consolidated'); // opens on Consolidated, the first tab (the user, 1 Dec)
   const [mwMeasure, setMwMeasure] = useState('ftfrA');
   // Consolidated (the user, 1 Dec: "consolidated before state ... i took apr to oct, so total consolidated not
   // comparison"): the State wise table over the whole From – To as one period.
