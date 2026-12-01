@@ -129,9 +129,12 @@ export default function CareReport({ ds, filters, assets, uptimeAssets = null, t
   const download = async () => {
     // Month wise downloads its own sheets only; every other tab the workbook as before (the user, 27 Nov).
     if (monthWise) {
+      const whole = { key: 'span', label: '', from: Math.min(month.from, against?.from ?? month.from), to: month.to };
+      const cons = withUptime(ds, filters, uptimeAssets, careReport(ds, filters, { month: whole, against: null, jobType, by: 'state', status: ticketStatus }), { month: whole, against: null, by: 'state' });
       saveBlob(
         await careReportXlsx({
           summaries: [], ftfr: null, tickets: null, ds, A, B,
+          consolidated: { report: cons, label: `${span[0]?.label ?? A} – ${span[span.length - 1]?.label ?? A}`, splits: splitsOf(cons) },
           monthWise: ['state', 'facility', ...(assets ? ['contract'] : []), 'engineer'].map((k) => ({ by: k, mw: careMonthWise(ds, filters, uptimeAssets, span, { jobType, by: k, contracts: assets }) })),
         }),
         `${ds.meta.name} Month wise ${span[0]?.label ?? A} to ${span[span.length - 1]?.label ?? A}.xlsx`,

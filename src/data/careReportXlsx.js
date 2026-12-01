@@ -47,11 +47,13 @@ function c(ref, value, style) {
  * One workbook for the From – To chosen (the user, 27 Nov): State wise, Customer wise, FTFR contract wise and
  * Ticket wise. `summaries` are [{ report, by }] from careReport(); A is the To month's label, B the From month's.
  */
-export async function careReportXlsx({ summaries, A, B, ftfr, upC = null, monthWise = null, tickets, ds, cmp = true, splits = [], status = null }) {
-  const sheets = summaries.map(({ report, by }) => ({
+export async function careReportXlsx({ summaries, A, B, ftfr, upC = null, monthWise = null, consolidated = null, tickets, ds, cmp = true, splits = [], status = null }) {
+  // Month wise's Consolidated first: the State wise sheet over the whole From – To (the user, 1 Dec).
+  const sheets = consolidated ? [{ name: 'Consolidated', xml: summarySheet({ report: consolidated.report, A: consolidated.label, B: '', by: 'state', cmp: false, splits: consolidated.splits ?? [] }) }] : [];
+  sheets.push(...summaries.map(({ report, by }) => ({
     name: by === 'facility' ? 'Customer Wise' : 'State Wise',
     xml: summarySheet({ report, A, B, by, cmp, splits }),
-  }));
+  })));
   if (ftfr) sheets.push({ name: upC ? 'FTFR Uptime Contract Wise' : 'FTFR Contract Wise', xml: ftfrSheet(ftfr, upC) });
   for (const { by, mw } of monthWise ?? []) {
     if (mw) sheets.push({ name: { facility: 'Month Wise Customer', contract: 'Month Wise Contract', engineer: 'Month Wise Engineer' }[by] ?? 'Month Wise State', xml: monthSheet(mw, by) });
