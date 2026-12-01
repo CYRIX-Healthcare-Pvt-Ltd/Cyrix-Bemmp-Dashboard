@@ -702,19 +702,16 @@ export function GridCell({ fieldKey, value, kind, options, tones, disabled, onCo
       />
     );
   }
-  // A Revive Lab ticket: the number opens its summary, the pencil changes it.
-  if (kind === 'rl' && shown) {
+  // A Revive Lab ticket: the number opens its summary; nobody types or changes it here, it comes from the Revive Lab
+  // (the user, 1 Dec: "dont give revive lab ticket edit option, in open call tracker").
+  if (kind === 'rl' && !shown) return <span className="grid-cell is-nil">—</span>;
+  if (kind === 'rl') {
     // One or more requests, each its own summary (a call can send more than one spare).
     return (
       <span className="rl-cell">
         {String(shown).split(/\s*,\s*/).filter(Boolean).map((code) => (
           <button key={code} type="button" className="rl-link" onClick={() => setPopup(code)} title="Revive Lab summary">{code}</button>
         ))}
-        {!disabled && (
-          <button type="button" className="rl-edit" onClick={() => setEditing(true)} aria-label="Change the Revive Lab ticket">
-            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 20h4L19 9l-4-4L4 16z" /></svg>
-          </button>
-        )}
         {popup && <RevivePopup code={popup} onClose={() => setPopup(false)} />}
       </span>
     );
