@@ -9,7 +9,7 @@ import {
   ALL_FIELDS, BLANK, BLANK_LABEL, MEETING_FIELDS, applyFilters, asChoice, holdRows,
   buildChoices, computeField, ensureRows, exportColumns, fieldsFor, filterField, isComputed,
   loadLog, loadNotes, reconcileOpen, saveField, upColumns, whenOf,
-  CARE_DEFAULT_SHOWN, CARE_EXPORT_HEADINGS, CARE_STATUSES, CARE_TONES, careColumns, careStatusAt,
+  CARE_DEFAULT_SHOWN, CARE_EXPORT_HEADINGS, CARE_FIELDS, CARE_STATUSES, CARE_TONES, careColumns, careStatusAt,
 } from '../data/meeting.js';
 import { readGrid } from '../data/readSheet.js';
 import { careTicketId } from '../data/careReport.js';
