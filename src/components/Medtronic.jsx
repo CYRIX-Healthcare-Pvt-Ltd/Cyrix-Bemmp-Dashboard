@@ -608,7 +608,7 @@ const SORTS = [
   ['closed-desc', 'Closed, newest first'],
   ['age-desc', 'Oldest open first'],
   ['wo-asc', 'SAP no'],
-  ['account-asc', 'Account'],
+  ['account-asc', 'Site'],
   ['engineer-asc', 'Engineer'],
 ];
 const PAGE = 150;
@@ -683,7 +683,7 @@ function sortValue(t, key, today) {
     case 'tat': return runTat(t) ?? -1;
     case 'due': return mtBy(t) ?? '9999';
     case 'wo': return refOf(t);
-    case 'account': return (t.account ?? '').toLowerCase();
+    case 'account': return (t.site ?? t.account ?? '').toLowerCase();
     case 'engineer': return (t.engineer_name ?? '~').toLowerCase();
     case 'status': return stateOf(t).label;
     default: return '';
@@ -832,7 +832,7 @@ function Tickets({ tickets: own, teamTickets = [], lead, role, team, startView, 
       <div className="mt-filters">
         <div className="field-search mt-search">
           <input type="search" value={q} onChange={(e) => { setQ(e.target.value); setLimit(PAGE); }}
-                 placeholder="Search SAP no, account, city" aria-label="Search" />
+                 placeholder="Search SAP no, site, city" aria-label="Search" />
         </div>
         {!mineView && view !== 'unassigned' && (
           <Picker
@@ -917,7 +917,7 @@ function Tickets({ tickets: own, teamTickets = [], lead, role, team, startView, 
                     <span className="mt-wo">{refOf(t)}</span>
                     <span className={`mt-badge is-${s.id}${s.work ? ` is-${s.work}` : ''}`}>{s.label}</span>
                   </span>
-                  <span className="mt-card-line mt-strong">{t.account ?? '—'}</span>
+                  <span className="mt-card-line mt-strong">{t.site ?? t.account ?? '—'}</span>
                   <span className="mt-card-line">{[t.city, t.product].filter(Boolean).join(' · ')}</span>
                   {(t.mt_closed_on || cb.by || t.due_on) && (
                     <span className="mt-card-tags">
@@ -961,7 +961,7 @@ function Tickets({ tickets: own, teamTickets = [], lead, role, team, startView, 
               <tr>
                 {manager && <th className="mt-col-pick" aria-label="Select" />}
                 <th><button type="button" className="th-sort" onClick={() => sortBy('wo')}>SAP no{mark('wo')}</button></th>
-                <th><button type="button" className="th-sort" onClick={() => sortBy('account')}>Account{mark('account')}</button></th>
+                <th><button type="button" className="th-sort" onClick={() => sortBy('account')}>Site{mark('account')}</button></th>
                 <th>Product</th>
                 <th>Purpose</th>
                 <th><button type="button" className="th-sort" onClick={() => sortBy('created')}>Created{mark('created')}</button></th>
@@ -991,7 +991,7 @@ function Tickets({ tickets: own, teamTickets = [], lead, role, team, startView, 
                       </td>
                     )}
                     <td className="mt-wo">{refOf(t)}</td>
-                    <td><div className="mt-strong">{t.account ?? '—'}</div><div className="mt-muted">{[t.site !== t.account ? t.site : null, t.city].filter(Boolean).join(' · ')}</div></td>
+                    <td><div className="mt-strong">{t.site ?? t.account ?? '—'}</div><div className="mt-muted">{t.city}</div></td>
                     <td>{t.product ?? '—'}</td>
                     <td>{t.purpose ?? '—'}</td>
                     <td className="mt-nowrap">{dayOf(t.created_on)}</td>
@@ -1155,7 +1155,7 @@ function TicketSheet({ t, role, lead, team, profile, onClose, onChanged }) {
               <MtTag t={t} full />
             </span>
             <h2>{refOf(t)}</h2>
-            <p>{[t.account, t.city].filter(Boolean).join(' · ')}</p>
+            <p>{[t.site ?? t.account, t.city].filter(Boolean).join(' · ')}</p>
           </div>
           <button type="button" className="mt-sheet-x" onClick={onClose} aria-label="Close">
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2.2"
@@ -1175,7 +1175,7 @@ function TicketSheet({ t, role, lead, team, profile, onClose, onChanged }) {
             {!canAssign && (
               <Fact icon="user" label="Engineer">{t.engineer_name ?? 'Not assigned'}</Fact>
             )}
-            <Fact icon="hospital" label="Account" sub={t.site && t.site !== t.account ? t.site : null}>{t.account}</Fact>
+            <Fact icon="hospital" label="Site">{t.site ?? t.account}</Fact>
             <Fact icon="pin" label="City">{t.city}</Fact>
             <Fact icon="box" label="Product">{t.product}</Fact>
             <Fact icon="tool" label="Purpose of visit">{t.purpose}</Fact>
