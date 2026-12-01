@@ -28,7 +28,8 @@ export const MEETING_FIELDS = [
   /* The Revive Lab request against the call, found from its ticket in the Revive Lab (0102) or typed; the one of
      these three anyone edits. Given and its status come from that request; Returned to engineer gave way to the
      status (the user, 1 Dec: "revive lab status, remove returned to eng"). The status is not stored: virtual. */
-  { key: 'rl_code', label: 'Revive Lab request no', kind: 'rl', width: 150 },
+  // Found from the ticket only, never typed here (the user, 1 Dec); Care 360's own is typed ("care360 are typing it").
+  { key: 'rl_code', label: 'Revive Lab request no', kind: 'rl', width: 150, locked: true },
   { key: 'trc_given_date', label: 'Revive Lab given', kind: 'date' },
   { key: 'rl_status', label: 'Revive Lab status', kind: 'text', virtual: true, width: 170 },
   { key: 'standby_given_date', label: 'Standby given', kind: 'date' },

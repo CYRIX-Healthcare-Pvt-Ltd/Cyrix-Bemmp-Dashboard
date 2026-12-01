@@ -683,7 +683,7 @@ function Cell({ value, kind, options, tones, disabled, onCommit, autoFocus, onDo
  * of how a date behaves, one save-on-blur, and one place for it to go
  * wrong.
  */
-export function GridCell({ fieldKey, value, kind, options, tones, disabled, onCommit }) {
+export function GridCell({ fieldKey, value, kind, options, tones, disabled, locked, onCommit }) {
   const [editing, setEditing] = useState(false);
   const [popup, setPopup] = useState(false);
   const shown = shownValue(fieldKey, value);
@@ -702,16 +702,21 @@ export function GridCell({ fieldKey, value, kind, options, tones, disabled, onCo
       />
     );
   }
-  // A Revive Lab ticket: the number opens its summary; nobody types or changes it here, it comes from the Revive Lab
-  // (the user, 1 Dec: "dont give revive lab ticket edit option, in open call tracker").
-  if (kind === 'rl' && !shown) return <span className="grid-cell is-nil">—</span>;
-  if (kind === 'rl') {
+  // A Revive Lab ticket: the number opens its summary, the pencil changes it. KL's is locked: found from the ticket,
+  // never typed (the user, 1 Dec: "only in kl tracker only, bcz care360 are typing it").
+  if (kind === 'rl' && locked && !shown) return <span className="grid-cell is-nil">—</span>;
+  if (kind === 'rl' && shown) {
     // One or more requests, each its own summary (a call can send more than one spare).
     return (
       <span className="rl-cell">
         {String(shown).split(/\s*,\s*/).filter(Boolean).map((code) => (
           <button key={code} type="button" className="rl-link" onClick={() => setPopup(code)} title="Revive Lab summary">{code}</button>
         ))}
+        {!disabled && !locked && (
+          <button type="button" className="rl-edit" onClick={() => setEditing(true)} aria-label="Change the Revive Lab ticket">
+            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 20h4L19 9l-4-4L4 16z" /></svg>
+          </button>
+        )}
         {popup && <RevivePopup code={popup} onClose={() => setPopup(false)} />}
       </span>
     );
@@ -828,7 +833,7 @@ function EntryDialog({ ticket, note, types, canEdit, onCommit, onClose, subtitle
                     value={note?.[f.key]}
                     kind={f.kind}
                     options={f.options ?? types} tones={f.tones}
-                    disabled={!canEdit}
+                    disabled={!canEdit || f.locked}
                     onCommit={onCommit(f.key)}
                   />
                 )}
@@ -2519,6 +2524,7 @@ export default function MeetingTab({
                                 kind={f.kind}
                                 options={f.options ?? types} tones={f.tones}
                                 disabled={!canEdit}
+                                locked={f.locked}
                                 onCommit={commit(r.ticket, f.key)}
                               />
                             )}
