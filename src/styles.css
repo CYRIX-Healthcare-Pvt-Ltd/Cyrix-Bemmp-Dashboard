@@ -3998,6 +3998,7 @@ body.is-resizing * { cursor: col-resize !important; }
 .tone-teal { --tone: var(--series-3); }
 .tone-gold { --tone: #b0861a; }
 .tone-slate { --tone: var(--text-secondary); }
+.tone-pink { --tone: #db2777; }
 
 /* The open editor says the same thing. Options are reset to plain text
    first, because they inherit the select's tint and a red dash would read
@@ -4014,6 +4015,7 @@ select.cell.tone-blue, select.cell option.tone-blue { color: var(--series-1); }
 select.cell.tone-teal, select.cell option.tone-teal { color: var(--series-3); }
 select.cell.tone-gold, select.cell option.tone-gold { color: #b0861a; }
 select.cell.tone-slate, select.cell option.tone-slate { color: var(--text-secondary); }
+select.cell.tone-pink, select.cell option.tone-pink { color: #db2777; }
 
 /*
  * Column rules.
@@ -4433,3 +4435,32 @@ button.drill-stat:disabled { cursor: default; opacity: .55; }
 .addf-row { display: flex; align-items: center; gap: 2px; padding: 3px 4px; font-size: 13.5px; color: var(--text-primary); }
 .addf-row span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .addf-done { margin-top: 4px; padding: 9px 14px; border-radius: 999px; border: 0; background: var(--text-primary); color: var(--surface); font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer; }
+
+/* Care 360 tracker: the Revive Lab ticket and its summary (the user, 1 Dec; 0100). */
+.rl-cell { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; }
+.rl-link { border: 1px solid color-mix(in srgb, var(--series-1) 45%, var(--baseline)); background: color-mix(in srgb, var(--series-1) 8%, transparent); color: var(--series-1); font: inherit; font-size: 13px; font-weight: 600; padding: 3px 10px; border-radius: 999px; cursor: pointer; white-space: nowrap; }
+.rl-link:hover { background: color-mix(in srgb, var(--series-1) 16%, transparent); }
+.rl-edit { display: inline-grid; place-items: center; width: 24px; height: 24px; border: 0; border-radius: 50%; background: none; color: var(--text-secondary); cursor: pointer; }
+.rl-edit:hover { background: var(--hover-wash); color: var(--text-primary); }
+.rl-pop { max-width: 560px; }
+/* Wide on a desktop (the user, 1 Dec): the facts at the left, the history beside them. */
+@media (min-width: 900px) {
+  .rl-pop { max-width: min(1100px, 94vw); width: 100%; }
+  .rl-pop-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 28px; align-items: start; }
+  .rl-pop-facts { margin-bottom: 0; }
+  .rl-pop-side { border-left: 1px solid var(--gridline); padding-left: 24px; max-height: 62vh; overflow-y: auto; }
+}
+.rl-pop-title { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.rl-pop-title h2 { margin: 0; }
+.rl-pop-badge { font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 999px; color: var(--c); background: color-mix(in srgb, var(--c) 13%, transparent); border: 1px solid color-mix(in srgb, var(--c) 40%, transparent); }
+.rl-pop-sub { margin: 0 0 14px; }
+.rl-pop-err { color: var(--status-critical); font-size: 13px; font-weight: 600; }
+.rl-pop-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; font-size: 13.5px; margin-bottom: 16px; }
+.rl-pop-facts span { display: block; font-size: 12px; color: var(--text-secondary); }
+.rl-pop-h { font-size: 13px; color: var(--text-secondary); font-weight: 600; margin: 0 0 6px; }
+.rl-pop-tl { list-style: none; margin: 0; padding: 0; }
+.rl-pop-tl li { display: grid; grid-template-columns: 12px minmax(0, 1fr) auto; gap: 10px; padding: 8px 0; border-top: 1px solid var(--gridline); font-size: 13.5px; }
+.rl-pop-tl li > i { width: 10px; height: 10px; border-radius: 50%; margin-top: 5px; }
+.rl-pop-tl p { margin: 2px 0 0; color: var(--text-secondary); font-size: 12.5px; white-space: pre-line; }
+.rl-pop-tl time, .rl-pop-by { font-size: 12px; color: var(--text-secondary); white-space: nowrap; }
+@media (max-width: 640px) { .rl-pop-facts { grid-template-columns: minmax(0, 1fr); } .rl-pop-tl li { grid-template-columns: 12px minmax(0, 1fr); } .rl-pop-tl time { grid-column: 2; } }

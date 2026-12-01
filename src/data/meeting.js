@@ -104,10 +104,10 @@ export const UP_FIELDS = [
 /** Care 360's and Private Service's one column (the user, 27 Nov), as in their Ticket Master (0094). */
 export const CARE_STATUSES = ['Completed', 'Customer', 'Cyrix', 'Purchase', 'Revive Lab', 'Under Observation',
   // From the team's Pending Call - Master "Pending From" (the user, 28 Nov).
-  'RBER', 'OEM', 'Warranty', 'In Transit', 'Local Purchase / Service'];
+  'RBER', 'OEM', 'Warranty', 'In Transit', 'Local Purchase / Service', 'Software'];
 export const CARE_TONES = {
   Completed: 'good', Customer: 'warn', Cyrix: 'bad', Purchase: 'violet', 'Revive Lab': 'magenta', 'Under Observation': 'info',
-  RBER: 'orange', OEM: 'blue', Warranty: 'teal', 'In Transit': 'gold', 'Local Purchase / Service': 'slate',
+  RBER: 'orange', OEM: 'blue', Warranty: 'teal', 'In Transit': 'gold', 'Local Purchase / Service': 'slate', Software: 'pink',
 };
 export const CARE_STATUS_HEADING = 'Ticket Status - Pending/Completed';
 export const CARE_FIELDS = [
@@ -116,6 +116,8 @@ export const CARE_FIELDS = [
   { key: 'ticket_status', label: CARE_STATUS_HEADING, kind: 'select', primary: true, width: 200, options: CARE_STATUSES,
     // One colour each (the user, 27 Nov: "make unique status colors").
     tones: CARE_TONES },
+  // The Revive Lab ticket against the call; a press shows its summary and history (the user, 1 Dec; 0100).
+  { key: 'rl_code', label: 'Revive Lab ticket', kind: 'rl', width: 150 },
   // The Pending Call - Master's columns after Pending From (the user, 28 Nov), with the two dates asked for.
   { key: 'edc', label: 'Expected call closing date', kind: 'date' },
   { key: 'pr_no', label: 'PR No', kind: 'text', width: 130 },
