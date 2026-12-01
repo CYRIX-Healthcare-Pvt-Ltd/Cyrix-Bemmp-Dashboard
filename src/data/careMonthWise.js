@@ -52,9 +52,38 @@ export function careMonthWise(ds, filters, assets, span, { jobType, by, status =
       if (!line.by[m.key]) line.by[m.key] = { calls: 0, sameCount: 0, resolvedIn: 0, uptimeA: g.uptime };
     }
   }
+  // A Total column over the months chosen (the user, 1 Dec: "in this add total also"). Counts add up month by month;
+  // Response and Resolution TAT, FTFR and Uptime % are worked out over the whole From – To; Same month TAT is the
+  // months' own, weighted by the calls closed in each.
+  const months = span.map((m) => ({ key: m.key, label: m.label }));
+  if (span.length > 1) {
+    const whole = { key: 'total', label: 'Total', from: Math.min(...span.map((m) => m.from)), to: Math.max(...span.map((m) => m.to)) };
+    const groupOf = by === 'contract' && contracts ? (i) => contractOf(ds, contracts, i) : null;
+    const base = careReport(ds, filters, { month: whole, against: null, jobType, by, status, groupOf });
+    const r = by === 'engineer' ? base : withUptime(ds, filters, assets, base, { month: whole, against: null, by });
+    const keyOf = (name, state) => (by === 'facility' ? `${loose(name)}|${loose(state)}` : loose(name));
+    const wholeOf = new Map(r.lines.map((l) => [keyOf(l.name, l.state), l]));
+    for (const g of (by === 'engineer' ? [] : r.uptimeGroups ?? [])) {
+      const k = keyOf(g.name, g.state);
+      if (!wholeOf.has(k)) wholeOf.set(k, { uptimeA: g.uptime });
+    }
+    const sum = (by_, key) => span.reduce((n, m) => n + (by_[m.key]?.[key] ?? 0), 0);
+    const sameTat = (by_) => {
+      let n = 0; let t = 0;
+      for (const m of span) { const x = by_[m.key]; if (x?.sameA != null && x.sameCount) { n += x.sameCount; t += x.sameA * x.sameCount; } }
+      return n ? t / n : null;
+    };
+    const totalOf = (by_, w) => ({
+      calls: sum(by_, 'calls'), sameCount: sum(by_, 'sameCount'), resolvedIn: sum(by_, 'resolvedIn'), sameA: sameTat(by_),
+      responseA: w?.responseA ?? null, resolutionA: w?.resolutionA ?? null, ftfrA: w?.ftfrA ?? null, uptimeA: w?.uptimeA ?? null,
+    });
+    for (const [k, line] of lines) line.by.total = totalOf(line.by, wholeOf.get(k));
+    total.total = totalOf(total, r.total);
+    months.push({ key: 'total', label: 'Total', total: true });
+  }
   const out = [...lines.values()];
   // States by name; customers by their calls over the months, most first.
-  const calls = (l) => Object.values(l.by).reduce((n, x) => n + x.calls, 0);
+  const calls = (l) => Object.entries(l.by).reduce((n, [k, x]) => (k === 'total' ? n : n + x.calls), 0);
   out.sort((x, y) => (by === 'facility' || by === 'engineer' ? calls(y) - calls(x) || x.name.localeCompare(y.name) : x.name.localeCompare(y.name)));
-  return { months: span.map((m) => ({ key: m.key, label: m.label })), lines: out, total, hasUptime };
+  return { months, lines: out, total, hasUptime };
 }

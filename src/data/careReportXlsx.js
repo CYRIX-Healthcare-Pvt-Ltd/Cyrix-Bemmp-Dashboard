@@ -232,7 +232,7 @@ function monthSheet(mw, by) {
     const cells = [c(`A${r}`, row.name, row.total ? S.tText : S.text)];
     if (facility) cells.push(c(`B${r}`, row.state, row.total ? S.tText : S.text));
     measures.forEach((m, g) => mw.months.forEach((mo, j) => {
-      cells.push(c(`${colName(lead.length + g * n + j)}${r}`, val(row.by[mo.key], m), sty(m, row.total)));
+      cells.push(c(`${colName(lead.length + g * n + j)}${r}`, val(row.by[mo.key], m), sty(m, row.total || mo.total)));
     }));
     return `<row r="${r}" ht="18" customHeight="1">${cells.join('')}</row>`;
   }).join('');

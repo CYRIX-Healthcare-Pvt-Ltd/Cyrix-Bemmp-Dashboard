@@ -323,7 +323,7 @@ export default function CareReport({ ds, filters, assets, uptimeAssets = null, t
                 <tr>
                   <th>{{ facility: 'Customer', contract: 'Contract', engineer: 'Engineer' }[mwRows] ?? 'State'}</th>
                   {mwRows === 'facility' && <th>State</th>}
-                  {mw.months.map((m) => <th key={m.key} className="num">{m.label}</th>)}
+                  {mw.months.map((m) => <th key={m.key} className={m.total ? 'num care-mw-total' : 'num'}>{m.label}</th>)}
                 </tr>
               </thead>
               <tbody>
@@ -331,7 +331,7 @@ export default function CareReport({ ds, filters, assets, uptimeAssets = null, t
                   <tr key={l.name + l.state}>
                     <td><strong>{l.name}</strong></td>
                     {mwRows === 'facility' && <td>{l.state}</td>}
-                    {mw.months.map((m) => <td key={m.key} className="num">{mwText(l.by[m.key], measure)}</td>)}
+                    {mw.months.map((m) => <td key={m.key} className={m.total ? 'num strong care-mw-total' : 'num'}>{mwText(l.by[m.key], measure)}</td>)}
                   </tr>
                 ))}
               </tbody>
@@ -339,7 +339,7 @@ export default function CareReport({ ds, filters, assets, uptimeAssets = null, t
                 <tr>
                   <td><strong>Grand Total</strong></td>
                   {mwRows === 'facility' && <td />}
-                  {mw.months.map((m) => <td key={m.key} className="num strong">{mwText(mw.total[m.key], measure)}</td>)}
+                  {mw.months.map((m) => <td key={m.key} className={m.total ? 'num strong care-mw-total' : 'num strong'}>{mwText(mw.total[m.key], measure)}</td>)}
                 </tr>
               </tfoot>
             </table>

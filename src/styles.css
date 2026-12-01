@@ -4373,6 +4373,7 @@ button.drill-stat:disabled { cursor: default; opacity: .55; }
 .care-mw-measure { overflow-x: auto; max-width: 100%; }
 .care-mw-measure button { white-space: nowrap; }
 .care-mw td:first-child { white-space: normal; min-width: 140px; }
+.care-mw .care-mw-total { border-left: 2px solid var(--control-border); }
 
 /* The period under the pointer on the Call volume bars (the user, 28 Nov). */
 .bar-hover { fill: color-mix(in srgb, var(--text-primary) 6%, transparent); }
