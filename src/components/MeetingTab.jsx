@@ -4,11 +4,11 @@ import { writeSheet, saveBlob } from '../data/xlsx.js';
 import { supabase } from '../data/supabase.js';
 import { trackerSummary } from '../data/summary.js';
 import TrackerSummary from './TrackerSummary.jsx';
-import RevivePopup, { normRl } from './RevivePopup.jsx';
+import RevivePopup, { normRl, rlStatusLabel } from './RevivePopup.jsx';
 import {
   ALL_FIELDS, BLANK, BLANK_LABEL, MEETING_FIELDS, applyFilters, asChoice, holdRows,
   buildChoices, computeField, ensureRows, exportColumns, fieldsFor, filterField, isComputed,
-  loadLog, loadNotes, reconcileOpen, saveField, upColumns, whenOf,
+  loadLog, loadNotes, loadRlLinks, reconcileOpen, rlFor, saveField, upColumns, whenOf,
   CARE_DEFAULT_SHOWN, CARE_EXPORT_HEADINGS, CARE_FIELDS, CARE_STATUSES, CARE_TONES, careColumns, careStatusAt,
 } from '../data/meeting.js';
 import { readGrid } from '../data/readSheet.js';
@@ -605,7 +605,7 @@ function Cell({ value, kind, options, tones, disabled, onCommit, autoFocus, onDo
   useEffect(() => { setDraft(value ?? ''); sent.current = value ?? null; }, [value]);
 
   const commit = async () => {
-    const next = draft === '' ? null : (kind === 'rl' ? normRl(draft) : draft);
+    const next = draft === '' ? null : (kind === 'rl' ? draft.split(',').map(normRl).filter(Boolean).join(', ') : draft);
     if ((value ?? null) === next || sent.current === next) return;
     sent.current = next;
     setState('saving');
@@ -704,15 +704,18 @@ export function GridCell({ fieldKey, value, kind, options, tones, disabled, onCo
   }
   // A Revive Lab ticket: the number opens its summary, the pencil changes it.
   if (kind === 'rl' && shown) {
+    // One or more requests, each its own summary (a call can send more than one spare).
     return (
       <span className="rl-cell">
-        <button type="button" className="rl-link" onClick={() => setPopup(true)} title="Revive Lab summary">{shown}</button>
+        {String(shown).split(/\s*,\s*/).filter(Boolean).map((code) => (
+          <button key={code} type="button" className="rl-link" onClick={() => setPopup(code)} title="Revive Lab summary">{code}</button>
+        ))}
         {!disabled && (
           <button type="button" className="rl-edit" onClick={() => setEditing(true)} aria-label="Change the Revive Lab ticket">
             <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 20h4L19 9l-4-4L4 16z" /></svg>
           </button>
         )}
-        {popup && <RevivePopup code={shown} onClose={() => setPopup(false)} />}
+        {popup && <RevivePopup code={popup} onClose={() => setPopup(false)} />}
       </span>
     );
   }
@@ -820,7 +823,7 @@ function EntryDialog({ ticket, note, types, canEdit, onCommit, onClose, subtitle
                 <span>{f.label}</span>
                 {isComputed(f.key) ? (
                   <span className="field-computed">
-                    {computeField(f.key, note) ?? '—'}
+                    {shownValue(f.key, computeField(f.key, note)) ?? '—'}
                     <em>worked out from the dates</em>
                   </span>
                 ) : (
@@ -1507,6 +1510,20 @@ export default function MeetingTab({
           if (r.tmStatus && n?.ticket_status == null) loaded.set(r.ticket, { ...(n ?? {}), ticket_status: r.tmStatus, fromTm: true });
         }
       }
+      // Each call's Revive Lab request and its dates, from the Revive Lab (0102; the user, 1 Dec). A failure leaves them blank.
+      if (fieldsFor(state).some((f) => f.key === 'rl_code')) {
+        try {
+          const links = await loadRlLinks(state);
+          for (const r of records) {
+            const n = loaded.get(r.ticket);
+            const rl = rlFor(links, r.ticket, n?.rl_code);
+            if (rl) {
+              const label = [...new Set(rl.found.map((x) => rlStatusLabel(x.status, x.closure)))].join(', ');
+              loaded.set(r.ticket, { ...(n ?? {}), rl_code: n?.rl_code ?? rl.codes.join(', '), rl_given: rl.given, rl_back: rl.back, rl_status_label: label });
+            }
+          }
+        } catch { /* the tracker without them */ }
+      }
       setProgress({ pct: 100, label: 'Ready' });
       setNotes(loaded);
       if (syncFailed) setError(`Entries are shown, but marking closed calls failed: ${syncFailed.message}. Reload to try again.`);
@@ -1937,7 +1954,7 @@ export default function MeetingTab({
         // this writer deliberately does not carry.
         ...Object.fromEntries(fields.map((f) => [
           f.key,
-          isComputed(f.key) ? computeField(f.key, note) : shownValue(f.key, note[f.key]),
+          isComputed(f.key) ? shownValue(f.key, computeField(f.key, note)) : shownValue(f.key, note[f.key]),
         ])),
       };
     });
@@ -2495,7 +2512,7 @@ export default function MeetingTab({
                                 way to type it. See COMPUTED in data/meeting.js. */}
                             {isComputed(f.key) ? (
                               <span className="cell-computed">
-                                {computeField(f.key, note) ?? '—'}
+                                {shownValue(f.key, computeField(f.key, note)) ?? '—'}
                               </span>
                             ) : (
                               <GridCell

@@ -28,6 +28,9 @@ export function normRl(v) {
   return m ? `${m[1]}-${m[2]}` : x;
 }
 
+/** A request's status as the Revive Lab names it, for the trackers' Revive Lab status column. */
+export const rlStatusLabel = (status, closure) => look({ status, closure })[0];
+
 const when = (v, time = true) => (v ? new Date(v).toLocaleString('en-IN', {
   day: 'numeric', month: 'short', year: 'numeric', ...(time ? { hour: 'numeric', minute: '2-digit' } : {}), timeZone: 'Asia/Kolkata',
 }) : '—');

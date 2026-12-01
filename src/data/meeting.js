@@ -25,8 +25,12 @@ import { MONTHS } from './store.js';
 export const MEETING_FIELDS = [
   { key: 'penalty_type', label: 'Penalty type', kind: 'select', primary: true },
   { key: 'current_status', label: 'Current status as on date', kind: 'text', primary: true , width: 320 },
-  { key: 'trc_given_date', label: 'TRC given', kind: 'date' },
-  { key: 'trc_spare_received_date', label: 'TRC spare received', kind: 'date' },
+  /* The Revive Lab request against the call, found from its ticket in the Revive Lab (0102) or typed; the one of
+     these three anyone edits. Given and its status come from that request; Returned to engineer gave way to the
+     status (the user, 1 Dec: "revive lab status, remove returned to eng"). The status is not stored: virtual. */
+  { key: 'rl_code', label: 'Revive Lab request no', kind: 'rl', width: 150 },
+  { key: 'trc_given_date', label: 'Revive Lab given', kind: 'date' },
+  { key: 'rl_status', label: 'Revive Lab status', kind: 'text', virtual: true, width: 170 },
   { key: 'standby_given_date', label: 'Standby given', kind: 'date' },
   { key: 'standby_days', label: 'Standby days', kind: 'number' },
   { key: 'pi_no', label: 'PI no', kind: 'text', width: 130 },
@@ -140,7 +144,7 @@ export const ALL_FIELDS = [...MEETING_FIELDS, ...UP_FIELDS.filter((u) => !MEETIN
 
 /** What is read for a contract: its own fields, and the row's bookkeeping. */
 const selectFor = (state) => ['state', 'ticket', 'closed_on', 'updated_at', 'legacy_values']
-  .concat(fieldsFor(state).map((f) => f.key))
+  .concat(fieldsFor(state).filter((f) => !f.virtual).map((f) => f.key))
   .join(',');
 
 /**
@@ -384,6 +388,10 @@ const today = () => {
  * took, and until then it is how long it has been waiting.
  */
 export const COMPUTED = {
+  // From the call's Revive Lab request (0102); a date typed before it stays where there is none (the user, 1 Dec).
+  trc_given_date: (n) => n.rl_given ?? n.trc_given_date ?? null,
+  rl_status: (n) => n.rl_status_label ?? null,
+
   standby_days: (n, now) => daysBetween(now, n.standby_given_date),
 
   pi_tat: (n, now) => {
@@ -395,6 +403,32 @@ export const COMPUTED = {
 
   purchase_delay_days: (n, now) => daysBetween(now, n.po_date),
 };
+
+/** Each call's Revive Lab requests (0102), by the code typed against it or else by its ticket: codes and dates. */
+// The BEMMP state whose Revive Lab requests a tracker looks up by ticket (the user, 1 Dec: "first check bemmp kl").
+const RL_STATE = { kl: 'Kerala', up: 'Uttar Pradesh' };
+
+export async function loadRlLinks(state) {
+  if (!supabase) return { byCode: new Map(), byTicket: new Map() };
+  const { data, error } = await supabase.rpc('rl_links');
+  if (error) throw error;
+  const byCode = new Map(); const byTicket = new Map();
+  for (const x of data ?? []) {
+    byCode.set(x.code, x);
+    if (x.t && x.bemmp && x.s === RL_STATE[state]) byTicket.set(x.t, [...(byTicket.get(x.t) ?? []), x]);
+  }
+  return { byCode, byTicket };
+}
+
+/** One call's Revive Lab fields: the codes (typed, else found), the first given and, once all are back, the last return. */
+export function rlFor(links, ticket, typed) {
+  const codes = typed ? String(typed).split(/\s*,\s*/).filter(Boolean) : [];
+  const found = codes.length ? codes.map((c) => links.byCode.get(c)).filter(Boolean) : links.byTicket.get(String(ticket ?? '').trim().toUpperCase()) ?? [];
+  if (!found.length) return null;
+  const given = found.map((x) => x.given).filter(Boolean).sort()[0] ?? null;
+  const back = found.every((x) => x.back) ? found.map((x) => x.back).sort().at(-1) : null;
+  return { codes: codes.length ? codes : found.map((x) => x.code), given, back, found };
+}
 
 /** True for the columns nobody types into. */
 export const isComputed = (key) => Object.hasOwn(COMPUTED, key);
