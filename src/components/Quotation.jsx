@@ -1497,14 +1497,22 @@ function matchQuotes(r) {
   const quotes = files.filter((f) => f.kind === 'quote');
   const signed = files.filter((f) => f.kind === 'signed');
   const used = new Set();
-  const cards = quotes.map((q) => {
-    const same = q.sha256 && signed.find((s) => s.sha256 === q.sha256);
-    if (same) { used.add(same.path); return { q, s: same, state: 'same' }; }
+  // Revisions share the QTN number (QTN067 … -27 and -27-1), so a signed copy goes to the quotation the request is on
+  // (quote_file), then to the newest, never to an older revision first (QR-244, the user, 2 Dec).
+  const rank = (q) => (q.path === r.quote_file ? -1e15 : -Date.parse(q.at ?? 0) || 0);
+  const byPick = [...quotes].sort((x, y) => rank(x) - rank(y));
+  const made = new Map(byPick.map((q) => {
+    const same = q.sha256 && signed.find((s) => !used.has(s.path) && s.sha256 === q.sha256);
+    if (same) { used.add(same.path); return [q, { q, s: same, state: 'same' }]; }
+    return [q, null];
+  }));
+  for (const q of byPick) {
+    if (made.get(q)) continue;
     const k = qtnKey(q.qtn_no);
     const hit = k && signed.find((s) => !used.has(s.path) && qtnKey(s.qtn_no) === k);
-    if (hit) { used.add(hit.path); return { q, s: hit, state: 'signed' }; }
-    return { q, s: null, state: null };
-  });
+    if (hit) { used.add(hit.path); made.set(q, { q, s: hit, state: 'signed' }); } else made.set(q, { q, s: null, state: null });
+  }
+  const cards = quotes.map((q) => made.get(q));
   const left = signed.filter((s) => !used.has(s.path));
   const open = cards.filter((c) => !c.state);
   for (const c of open) {
