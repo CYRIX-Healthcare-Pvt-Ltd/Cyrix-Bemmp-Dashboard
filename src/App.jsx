@@ -30,7 +30,9 @@ import ProjectHome from './components/ProjectHome.jsx';
 import MedtronicApp from './components/Medtronic.jsx';
 import { MEDTRONIC, loadMtMe, roleOf } from './data/medtronic.js';
 import PmApp from './components/PmChecklist.jsx';
+import CalibrationApp from './components/Calibration.jsx';
 import { PM_PROJECT, loadPmMe } from './data/pm.js';
+import { CAL_PROJECT, loadCalMe } from './data/calibration.js';
 import QuotationApp from './components/Quotation.jsx';
 import { QT_PROJECT, loadQtMe } from './data/quotation.js';
 import RefreshButton from './components/RefreshButton.jsx';
@@ -436,7 +438,7 @@ export default function App() {
   const [states, setStates] = useState(null);
   const [picked, setPicked] = useState(savedProject);
   const [stateId, setStateId] = useState(() => (
-    picked && picked !== MEDTRONIC.id && picked !== PM_PROJECT.id && picked !== QT_PROJECT.id ? picked : localStorage.getItem(STATE_KEY) || 'kl'
+    picked && picked !== MEDTRONIC.id && picked !== PM_PROJECT.id && picked !== QT_PROJECT.id && picked !== CAL_PROJECT.id ? picked : localStorage.getItem(STATE_KEY) || 'kl'
   ));
   const [ds, setDs] = useState(null);
   const [busy, setBusy] = useState(true);
@@ -489,6 +491,8 @@ export default function App() {
   const [mtMe, setMtMe] = useState(undefined);
   // The same for the PM checklist.
   const [pmMe, setPmMe] = useState(undefined);
+  // Calibration (0103): E9999 and E6666 only for now; null for everybody else.
+  const [calMe, setCalMe] = useState(undefined);
   const [qtMe, setQtMe] = useState(undefined);
   /* Which export the current filter selection was built for. See the loader. */
   const loadedSig = useRef(null);
@@ -599,6 +603,11 @@ export default function App() {
   useEffect(() => {
     if (!session) { setPmMe(undefined); return; }
     loadPmMe().then((m) => setPmMe(m ?? null)).catch(() => setPmMe(null));
+  }, [session]);
+
+  useEffect(() => {
+    if (!session) { setCalMe(undefined); return; }
+    loadCalMe().then((m) => setCalMe(m ?? null)).catch(() => setCalMe(null));
   }, [session]);
 
   useEffect(() => {
@@ -729,20 +738,22 @@ export default function App() {
     ...scoped.filter((s) => CARE_IDS.includes(s.id) && !available.some((a) => a.id === s.id)).map((s) => ({ id: s.id, short: s.short, name: s.name, rows: 0 })),
     ...(hasMt ? [MEDTRONIC] : []),
     ...(hasPm ? [PM_PROJECT] : []),
+    ...(calMe ? [CAL_PROJECT] : []),
     // Ticked as a BEMMP module in SW Admin (KPI 0279; the user, 11 Nov), and a tracker role. A Quotation maker (0060) is
     // given in SW Admin → BEMMP → Quotation makers, which is the tick itself (the user, 16 Nov: "not showing in e1427").
     // A Quotation maker has only the quotation creator, kept to test accounts while it is rebuilt (19 Nov).
     ...(qtMe && (profile?.scope?.includes('qt') || profile?.role === 'admin' || qtMe.role === 'maker') ? [QT_PROJECT] : []),
-  ], [available, scoped, hasMt, hasPm, qtMe, profile]);
+  ], [available, scoped, hasMt, hasPm, calMe, qtMe, profile]);
   const decided = !isConfigured() || (ready && session !== undefined
-    && (!session || (profileDone && mtMe !== undefined && pmMe !== undefined && qtMe !== undefined)));
+    && (!session || (profileDone && mtMe !== undefined && pmMe !== undefined && calMe !== undefined && qtMe !== undefined)));
   const project = !decided ? null
     : projects.some((x) => x.id === picked) ? picked
       : projects.length === 1 ? projects[0].id : null;
   const inMt = project === MEDTRONIC.id;
   const inPm = project === PM_PROJECT.id;
   const inQt = project === QT_PROJECT.id;
-  const contractOpen = Boolean(project) && !inMt && !inPm && !inQt;
+  const inCal = project === CAL_PROJECT.id;
+  const contractOpen = Boolean(project) && !inMt && !inPm && !inQt && !inCal;
   /** A Care contract in scope but with no file yet: opens its own upload page, never another contract. */
   const emptyCare = contractOpen && ready && CARE_IDS.includes(picked) && !available.some((a) => a.id === picked);
 
@@ -750,7 +761,7 @@ export default function App() {
   const pickProject = useCallback((id) => {
     setPicked(id);
     try { localStorage.setItem(PROJECT_KEY, id); } catch { /* forgets on reload, nothing more */ }
-    if (id !== MEDTRONIC.id && id !== PM_PROJECT.id && id !== QT_PROJECT.id) setStateId(id);
+    if (id !== MEDTRONIC.id && id !== PM_PROJECT.id && id !== QT_PROJECT.id && id !== CAL_PROJECT.id) setStateId(id);
   }, []);
   const toProjects = useCallback(() => {
     setPicked(null);
@@ -1475,6 +1486,25 @@ export default function App() {
           <ProjectSwitcher
             projects={projects}
             active={QT_PROJECT.id}
+            onChange={pickProject}
+            onHome={projects.length > 1 ? toProjects : undefined}
+          />
+        )}
+      />
+    );
+  }
+
+  if (inCal) {
+    return (
+      <CalibrationApp
+        me={calMe}
+        profile={profile}
+        narrow={narrow}
+        onSignOut={signOutToPortal}
+        switcher={(
+          <ProjectSwitcher
+            projects={projects}
+            active={CAL_PROJECT.id}
             onChange={pickProject}
             onHome={projects.length > 1 ? toProjects : undefined}
           />
