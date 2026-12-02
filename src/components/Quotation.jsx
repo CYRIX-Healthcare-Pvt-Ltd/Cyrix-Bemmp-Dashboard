@@ -11,6 +11,7 @@ import {
   STEPS, stepOf, isCamc, roleOfStep, ACTIONS, TAT_STEPS, NO_ACCEPT, clockOf, spanText, dayText, whenText, todayIst,
   periodRange, money, withTax, person, nextQtn, releaseQtn, loadQuotes, loadTlApproved, saveQuote, deleteQuote, loadMyReportees, loadTemplates, deleteTemplate, templateBlob, saveTemplate, templateName, templateArt,
   loadBarcodeCounts, loadBarcodeHistory,
+  attachSigned,
 } from '../data/quotation.js';
 import { nameBoxes } from '../data/quoteAi.js';
 import { autoYellow, colKind, yearSum, markWorked,markYellow, readYellow,readTerms, readTermSections, fillYellow, startValue, clientFrom, totalsOf, itemsOf, fromRequest, rolesOf, oneBoxPerCell, typedBox } from '../data/yellowDoc.js';
@@ -2140,6 +2141,7 @@ function RequestSheet({ id, preset, me, targets, now, onClose, onChanged, onFini
               {r.mine && <Facts r={r} now={now} />}
               <Quotes r={r} onlyPicked={me.role === 'engineer'} />
               <QuoteBlock r={r} me={me} />
+              <AttachSigned r={r} me={me} onDone={changed} />
               {(r.track_photo || r.return_track_photo) && (
                 <section className="mt-card-block">
                   <span className="mt-block-label">Slips</span>
@@ -2999,6 +3001,35 @@ function CoordQuote({ r, onDone, again = false }) {
       <Err text={s.err} at={s.at} />
       {s.box}
     </>
+  );
+}
+
+/** The signed quotation, attached by the engineer at any step until the request closes (0105; QR-242, 2 Dec). */
+function AttachSigned({ r, me, onDone }) {
+  const [files, setFiles] = useState([]);
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, show, clear, at] = useErr();
+  const mine = me.id === r.engineer_id || me.id === r.team_lead_id || me.admin;
+  if (!mine || r.done || !r.quote_file || r.quote_ok !== true || r.quote_signed || ['eng_quote', 'receipt', 'observation'].includes(r.step)) return null;
+  if (!open) return <button type="button" data-role="engineer" className="mt-btn qt-attach-signed" onClick={() => setOpen(true)}><Icon d={I.pen} size={15} />Attach signed quotation</button>;
+  const save = async () => {
+    if (!files.length) { show('Attach the signed quotation.'); return; }
+    clear(); setBusy(true);
+    try { await attachSigned(r.id, files.map(({ date, ...f }) => f)); setOpen(false); setFiles([]); onDone('Signed quotation attached.'); }
+    catch (e) { show(e.message); }
+    setBusy(false);
+  };
+  return (
+    <section className="mt-card-block">
+      <span className="mt-block-label">Signed quotation</span>
+      <QuoteAdd folder={r.id} files={files} onChange={setFiles} signed />
+      <div className="qt-attach-row">
+        <button type="button" className="mt-btn" onClick={() => { setOpen(false); setFiles([]); clear(); }}>Cancel</button>
+        <button type="button" data-role="engineer" className="mt-go" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Attach'}</button>
+      </div>
+      <Err text={err} at={at} />
+    </section>
   );
 }
 

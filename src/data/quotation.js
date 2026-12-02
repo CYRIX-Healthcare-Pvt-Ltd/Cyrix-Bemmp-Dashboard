@@ -57,6 +57,8 @@ const STEP_FN = {
 };
 export const tlDecline = (id, p) => rpc('qt_tl_decline', { p_id: id, p });
 export const act = (step, id, p) => rpc(STEP_FN[step], { p_id: id, p });
+/** The signed quotation attached later, any step until closed (0105). */
+export const attachSigned = (id, files, note) => rpc('qt_attach_signed', { p_id: id, p_files: files, p_note: note || null });
 
 /* ------------------------------------------------------------ words -- */
 
@@ -149,7 +151,7 @@ export const ACTIONS = {
   replacement_received: 'Received the replacement', cancel_po: 'Cancelled the PO', to_stock: 'Moved to stock',
   returned: 'Sent the faulty spare back', replacement: 'Dispatched a replacement', reopen: 'Reopened', note: 'Note',
   consume: 'Used from stock', send_back: 'Sent back to correct', reject: 'Rejected', resend: 'Corrected and sent again',
-  withdraw: 'Withdrawn', quote: 'Sent the quotation', requote: 'Revised quotation sent again', ping: 'Notified again', quote_yes: 'Customer approved the quotation', quote_no: 'Customer did not approve the quotation',
+  withdraw: 'Withdrawn', quote: 'Sent the quotation', requote: 'Revised quotation sent again', ping: 'Notified again', quote_yes: 'Customer approved the quotation', signed: 'Signed quotation attached', quote_no: 'Customer did not approve the quotation',
   transfer: 'Transferred',
 };
 

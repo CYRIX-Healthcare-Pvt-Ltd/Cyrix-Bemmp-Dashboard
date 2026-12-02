@@ -1473,3 +1473,4 @@ button.qt-bell:hover, button.qt-bell[data-on='true'] { color: var(--role-ink, #f
 .qt-qbook-bar-tabs > .qt-qbook-new { flex: 0 0 auto; padding: 0 18px; }
 .qt-qbook-bar-tabs > .qt-search, .qt-trk-bar > .qt-search { width: auto; max-width: none; flex: 1 1 220px; }
 .qt-qbook-bar-tabs > .qt-qbook-new, .qt-trk-bar > .qt-trk-excel { width: auto; flex: 0 0 auto; white-space: nowrap; }
+.qt-attach-signed { display: inline-flex; align-items: center; gap: 8px; margin: 4px 0 12px; } .qt-attach-row { display: flex; justify-content: flex-end; gap: 10px; margin-top: 10px; }
