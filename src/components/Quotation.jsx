@@ -1870,11 +1870,11 @@ function Todo({ me, list, targets, now, onOpen, onDone, sub }) {
   useEffect(() => { setOnly(''); setSel(new Set()); }, [sub]);
   const pool = list;
   const steps = useMemo(() => {
-    const m = new Map(); for (const r of pool) m.set(r.step, (m.get(r.step) ?? 0) + 1);
+    const m = new Map(); for (const r of pool) m.set(chipOf(r), (m.get(chipOf(r)) ?? 0) + 1);
     return [...m.entries()].sort((a, b) => b[1] - a[1]);
   }, [pool]);
   const step = steps.some(([k]) => k === only) ? only : '';
-  const sorted = useMemo(() => [...pool].filter((r) => !step || r.step === step).sort((a, b) => {
+  const sorted = useMemo(() => [...pool].filter((r) => !step || chipOf(r) === step).sort((a, b) => {
     const ca = clockOf(a, targets, now); const cb = clockOf(b, targets, now);
     return (cb?.secs ?? 0) - (ca?.secs ?? 0);
   }), [pool, targets, now, step]);
@@ -1899,8 +1899,8 @@ function Todo({ me, list, targets, now, onOpen, onDone, sub }) {
         <div className="qt-chips" role="tablist" aria-label="Step">
           <button type="button" role="tab" className="qt-step-chip" aria-selected={!step} onClick={() => { setOnly(''); stop(); }}>All <b>{pool.length}</b></button>
           {steps.map(([k, n]) => (
-            <button key={k} type="button" role="tab" className="qt-step-chip" data-role={roleOfStep(k) ?? undefined} aria-selected={step === k}
-                    onClick={() => { setOnly(k); stop(); }}>{stepOf(k).label} <b>{n}</b></button>
+            <button key={k} type="button" role="tab" className="qt-step-chip" data-role={roleOfStep(k === 'po_done' ? 'purchase_dispatch' : k) ?? undefined} aria-selected={step === k}
+                    onClick={() => { setOnly(k); stop(); }}>{k === 'po_done' ? 'PO done · Pending dispatch' : stepOf(k).label} <b>{n}</b></button>
           ))}
         </div>
       )}
@@ -2027,6 +2027,9 @@ const SORTS = [
   { value: 'new', label: 'Newest first' }, { value: 'old', label: 'Oldest first' }, { value: 'wait', label: 'Waiting longest' },
 ];
 
+/** A step chip; a saved PO not yet sent is its own (the user, 3 Dec). */
+const chipOf = (r) => (r.step === 'purchase_dispatch' && r.po_no && !r.track_no ? 'po_done' : r.step);
+
 function Requests({ list, targets, now, onOpen, show, viewPick, myRole, allTime }) {
   const [q, setQ] = useState('');
   const [wide, setWide] = useState(null);
@@ -2050,9 +2053,12 @@ function Requests({ list, targets, now, onOpen, show, viewPick, myRole, allTime 
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [base]);
   const steps = useMemo(() => {
-    const m = new Map(); for (const r of base) m.set(r.step, (m.get(r.step) ?? 0) + 1);
+    // Only the steps of the role picked (the user, 3 Dec: Purchase chosen, every step still listed).
+    const m = new Map(); for (const r of base) if (!role || (!r.done && roleOf(r) === role)) m.set(r.step, (m.get(r.step) ?? 0) + 1);
     return [{ value: '', label: 'Every step' }, ...[...m.entries()].map(([k, n]) => ({ value: k, label: `${stepOf(k).label} · ${n}` }))];
-  }, [base]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [base, role]);
+  useEffect(() => { if (step && !steps.some((x) => x.value === step)) setStep(''); }, [steps, step]);
   const shown = useMemo(() => {
     const out = base.filter((r) => (!step || r.step === step) && (!role || (!r.done && roleOf(r) === role)) && (!q || matches(r, q))
     );
@@ -2060,6 +2066,13 @@ function Requests({ list, targets, now, onOpen, show, viewPick, myRole, allTime 
     else if (sort === 'old') out.sort((a, b) => a.created_at.localeCompare(b.created_at));
     else if (sort === 'wait') out.sort((a, b) => (clockOf(b, targets, now)?.secs ?? -1) - (clockOf(a, targets, now)?.secs ?? -1));
     else out.sort((a, b) => b.created_at.localeCompare(a.created_at));
+    // The request whose number was typed comes first (the user, 3 Dec: "203 searched why not coming first?").
+    const t = q.trim().toUpperCase().replace(/\s+/g, '');
+    if (t) {
+      const rank = (r) => { const n = [r.no, r.ref_no].filter(Boolean).map((x) => String(x).toUpperCase());
+        return n.some((x) => x === t || x.replace(/^[A-Z]+-/, '') === t.replace(/^[A-Z]+-?/, '')) ? 0 : n.some((x) => x.includes(t)) ? 1 : 2; };
+      out.sort((a, b) => rank(a) - rank(b));
+    }
     return out;
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [base, step, role, q, sort, targets, now]);

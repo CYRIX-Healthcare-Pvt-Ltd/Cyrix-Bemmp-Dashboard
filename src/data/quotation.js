@@ -123,6 +123,8 @@ const STATUS = {
 };
 export const statusOf = (r) => {
   const on = Boolean(r.accepted_by);
+  // PO saved, nothing sent yet (the user, 3 Dec: QR-203 read as still processing).
+  if (r.step === 'purchase_dispatch' && r.po_no && !r.track_no) return 'PO done · Pending dispatch';
   if (r.step === 'coord_pr') return on ? 'PR processing' : r.kind === 'request' && !isCamc(r) ? 'Quotation approved' : 'Sent to Coordinator for PR';
   if (r.step === 'receipt') return on ? 'Engineer confirming receipt' : (r.faulty_qty > 0 ? 'Replacement dispatched to engineer' : 'Dispatched to engineer');
   if (r.step === 'return_dispatch') { const who = r.kind === 'stock' ? 'Coordinator' : 'Engineer'; return on ? `${who} sending the faulty spare back` : `${who} to send the faulty spare back`; }
