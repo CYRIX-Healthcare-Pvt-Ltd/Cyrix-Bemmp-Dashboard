@@ -386,6 +386,8 @@ const VIEW_KEY = 'bemmp-view';
  */
 const PROJECT_KEY = 'bemmp-project';
 function savedProject() {
+  // ?open=cal (or qt, mt, pm, a contract) opens that module straight away: links from the old sheets (the user, 3 Dec).
+  try { const open = new URLSearchParams(window.location.search).get('open'); if (open) return open; } catch { /* no link */ }
   try { return wasReloaded() ? localStorage.getItem(PROJECT_KEY) || null : null; } catch { return null; }
 }
 
