@@ -5,10 +5,11 @@ import { supabase } from '../data/supabase.js';
 import { trackerSummary } from '../data/summary.js';
 import TrackerSummary from './TrackerSummary.jsx';
 import RevivePopup, { normRl, rlStatusLook } from './RevivePopup.jsx';
+import ProcPopup from './ProcPopup.jsx';
 import {
   ALL_FIELDS, BLANK, BLANK_LABEL, MEETING_FIELDS, applyFilters, asChoice, holdRows,
   buildChoices, computeField, ensureRows, exportColumns, fieldsFor, filterField, isComputed,
-  loadLog, loadNotes, loadRlLinks, reconcileOpen, rlFor, saveField, upColumns, whenOf,
+  loadLog, loadNotes, loadProcLinks, loadRlLinks, procFill, PROC_KEYS, reconcileOpen, rlFor, saveField, upColumns, whenOf,
   CARE_DEFAULT_SHOWN, CARE_EXPORT_HEADINGS, CARE_FIELDS, CARE_STATUSES, CARE_TONES, careColumns, careStatusAt,
 } from '../data/meeting.js';
 import { readGrid } from '../data/readSheet.js';
@@ -733,6 +734,22 @@ export function GridCell({ fieldKey, value, kind, options, tones, disabled, lock
           </button>
         )}
         {popup && <RevivePopup code={popup} onClose={() => setPopup(false)} />}
+      </span>
+    );
+  }
+  // PI / PR / PO: each number opens Procurement's popup, the pencil changes it (the user, 3 Dec).
+  if (kind === 'proc' && shown) {
+    return (
+      <span className="rl-cell">
+        {String(shown).split(/\s*,\s*/).filter(Boolean).map((no) => (
+          <button key={no} type="button" className="rl-link" onClick={() => setPopup(no)} title="Procurement">{no}</button>
+        ))}
+        {!disabled && (
+          <button type="button" className="rl-edit" onClick={() => setEditing(true)} aria-label="Change it">
+            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 20h4L19 9l-4-4L4 16z" /></svg>
+          </button>
+        )}
+        {popup && <ProcPopup no={popup} onClose={() => setPopup(false)} />}
       </span>
     );
   }
@@ -1542,6 +1559,17 @@ export default function MeetingTab({
           }
         } catch { /* the tracker without them */ }
       }
+      // PI / PR / PO from Procurement for the blanks (0106; the user, 3 Dec). A typed value wins; a failure leaves them blank.
+      if (fieldsFor(state).some((f) => f.key === 'pi_no')) {
+        try {
+          const links = await loadProcLinks(state);
+          for (const r of records) {
+            const n = loaded.get(r.ticket);
+            const fill = procFill(links, r.ticket, n);
+            if (fill && Object.keys(fill).length) loaded.set(r.ticket, { ...(n ?? {}), ...fill });
+          }
+        } catch { /* the tracker without them */ }
+      }
       setProgress({ pct: 100, label: 'Ready' });
       setNotes(loaded);
       if (syncFailed) setError(`Entries are shown, but marking closed calls failed: ${syncFailed.message}. Reload to try again.`);
@@ -1657,6 +1685,8 @@ export default function MeetingTab({
       const was = prev.get(ticket) ?? {};
       const keep = {};
       for (const k of ['rl_given', 'rl_back', 'rl_status_label', 'rl_status_tones', 'fromTm']) if (was[k] !== undefined) keep[k] = was[k];
+       // What Procurement filled stays on screen when another column is saved.
+       for (const k of PROC_KEYS) if (k !== key && updated?.[k] == null && was[k] != null) keep[k] = was[k];
       if (updated?.rl_code == null && was.rl_code != null && key !== 'rl_code') keep.rl_code = was.rl_code;
       if (updated?.ticket_status == null && was.ticket_status != null && key !== 'ticket_status') keep.ticket_status = was.ticket_status;
       return new Map(prev).set(ticket, { ...updated, ...keep });

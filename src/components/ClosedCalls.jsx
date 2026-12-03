@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { writeSheet, saveBlob } from '../data/xlsx.js';
 import RevivePopup from './RevivePopup.jsx';
-import { ENTRY_WIDTH, exportColumns, fieldsFor, loadClosed, loadRlLinks, rlFor } from '../data/meeting.js';
+import ProcPopup from './ProcPopup.jsx';
+import { ENTRY_WIDTH, exportColumns, fieldsFor, loadClosed, loadProcLinks, loadRlLinks, procFill, rlFor } from '../data/meeting.js';
 import { formatDay, label, ticketLabel } from '../data/store.js';
 
 /*
@@ -15,6 +16,7 @@ const PERIODS = [['this', 'This month'], ['all', 'All time'], ['custom', 'Custom
 
 export default function ClosedCalls({ state, ds, onSelectRow }) {
   const [popup, setPopup] = useState(null);
+  const [procPop, setProcPop] = useState(null);
   // Drawn 200 at a time: All time is ~14,000 calls and drawing them at once froze the page (the user, 3 Dec).
   const [limit, setLimit] = useState(200);
   /* The machine columns (zone, district, facility…) from the export, where the closed call is still in it (the user, 3 Dec). */
@@ -62,13 +64,15 @@ export default function ClosedCalls({ state, ds, onSelectRow }) {
   useEffect(() => {
     let live = true;
     setRows(null); setErr(null);
-    Promise.all([loadClosed(state), loadRlLinks(state).catch(() => null)]).then(([list, links]) => {
+    const hasPi = fieldsFor(state).some((f) => f.key === 'pi_no');
+    Promise.all([loadClosed(state), loadRlLinks(state).catch(() => null), hasPi ? loadProcLinks(state).catch(() => null) : null]).then(([list, links, proc]) => {
       if (!live) return;
       setRows(list.map((r) => {
         const rl = links ? rlFor(links, r.ticket, r.rl_code) : null;
         return {
           ...(machine?.byTicket.get(String(r.ticket)) ?? {}),
           ...r,
+          ...(proc ? procFill(proc, r.ticket, r) : {}),
           rl_code: rl ? rl.codes.join(', ') : r.rl_code ?? '',
           rl_given: rl?.given ?? '',
           rl_back: rl?.back ?? '',
@@ -204,6 +208,12 @@ export default function ClosedCalls({ state, ds, onSelectRow }) {
                             <button key={code} type="button" className="rl-link" onClick={() => setPopup(code)} title="Revive Lab summary">{code}</button>
                           ))}
                         </span>
+                      ) : ['pi_no', 'pr_no', 'po_no'].includes(c.key) && r[c.key] ? (
+                        <span className="rl-cell">
+                          {String(r[c.key]).split(/\s*,\s*/).filter(Boolean).map((no) => (
+                            <button key={no} type="button" className="rl-link" onClick={() => setProcPop(no)} title="Procurement">{no}</button>
+                          ))}
+                        </span>
                       ) : (
                         <span className="grid-cell-text" title={c.date ? undefined : String(r[c.key] ?? '')}>{c.date ? day(r[c.key]) : String(r[c.key] ?? '')}</span>
                       )}
@@ -224,6 +234,7 @@ export default function ClosedCalls({ state, ds, onSelectRow }) {
           </div>
         )}
       </div>
+      {procPop && <ProcPopup no={procPop} onClose={() => setProcPop(null)} />}
       {popup && <RevivePopup code={popup} onClose={() => setPopup(null)} />}
     </div>
   );

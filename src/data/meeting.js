@@ -34,10 +34,10 @@ export const MEETING_FIELDS = [
   { key: 'rl_status', label: 'Revive Lab status', kind: 'text', virtual: true, width: 170 },
   { key: 'standby_given_date', label: 'Standby given', kind: 'date' },
   { key: 'standby_days', label: 'Standby days', kind: 'number' },
-  { key: 'pi_no', label: 'PI no', kind: 'text', width: 130 },
+  { key: 'pi_no', label: 'PI no', kind: 'proc', width: 130 },
   { key: 'pi_date', label: 'PI date', kind: 'date' },
   { key: 'pi_tat', label: 'PI TAT', kind: 'number' },
-  { key: 'pr_no', label: 'PR no', kind: 'text', width: 130 },
+  { key: 'pr_no', label: 'PR no', kind: 'proc', width: 130 },
   { key: 'pr_date', label: 'PR date', kind: 'date' },
   { key: 'pr_conversion_days', label: 'PR conversion days', kind: 'number' },
   { key: 'pr_remark', label: 'PR purchase remark', kind: 'text', width: 260 },
@@ -49,7 +49,7 @@ export const MEETING_FIELDS = [
      so the column reads at a glance down a filtered grid. */
   { key: 'pr_status', label: 'PR status', kind: 'select', options: ['Cancelled', 'Clarification', 'Hold'],
     tones: { Cancelled: 'bad', Clarification: 'info', Hold: 'warn' } },
-  { key: 'po_no', label: 'PO no', kind: 'text', width: 130 },
+  { key: 'po_no', label: 'PO no', kind: 'proc', width: 130 },
   { key: 'po_date', label: 'PO date', kind: 'date' },
   { key: 'purchase_delay_days', label: 'Purchase delay days', kind: 'number' },
   { key: 'vendor_name', label: 'Vendor', kind: 'text', width: 200 },
@@ -434,6 +434,44 @@ export async function loadRlLinks(state) {
     if (x.t && x.bemmp && x.s === RL_STATE[state]) byTicket.set(x.t, [...(byTicket.get(x.t) ?? []), x]);
   }
   return { byCode, byTicket };
+}
+
+/*
+ * Procurement's PI / PR / PO against each ticket (0106; the user, 3 Dec). `procFill` gives a call's blanks; the
+ * numbers it knows are kept here so a press on one opens its popup.
+ */
+const PROC = new Map();
+export const PROC_KEYS = ['pi_no', 'pi_date', 'pr_no', 'pr_date', 'po_no', 'po_date', 'vendor_name'];
+export const procEntry = (no) => PROC.get(String(no ?? '').trim().toUpperCase()) ?? null;
+export async function loadProcLinks(state) {
+  if (!supabase) return new Map();
+  const { data, error } = await supabase.rpc('tracker_proc_links', { p_state: state });
+  if (error) throw error;
+  const byTicket = new Map();
+  for (const x of data ?? []) {
+    byTicket.set(x.t, [...(byTicket.get(x.t) ?? []), x]);
+    if (x.pi) PROC.set(x.pi.toUpperCase(), x);
+    if (x.pr?.no) PROC.set(String(x.pr.no), x);
+    if (x.po?.no) PROC.set(String(x.po.no), x);
+  }
+  return byTicket;
+}
+const day10 = (v) => (v ? String(v).slice(0, 10) : null);
+const join = (xs) => [...new Set(xs.filter(Boolean).map(String))].join(', ') || null;
+const first = (xs) => xs.filter(Boolean).sort()[0] ?? null;
+/** The values Procurement has for one call, for the fields left blank. */
+export function procFill(links, ticket, note) {
+  const found = links.get(String(ticket ?? '').trim().toUpperCase());
+  if (!found?.length) return null;
+  const got = {
+    pi_no: join(found.map((x) => x.pi)), pi_date: first(found.map((x) => x.pi_date)),
+    pr_no: join(found.map((x) => x.pr?.no)), pr_date: first(found.map((x) => day10(x.pr?.at))),
+    po_no: join(found.map((x) => x.po?.no)), po_date: first(found.map((x) => day10(x.po?.at))),
+    vendor_name: join(found.map((x) => x.po?.vendor)),
+  };
+  const out = {};
+  for (const k of PROC_KEYS) if ((note?.[k] == null || note[k] === '') && got[k]) out[k] = got[k];
+  return out;
 }
 
 /** One call's Revive Lab fields: the codes (typed, else found), the first given and, once all are back, the last return. */
