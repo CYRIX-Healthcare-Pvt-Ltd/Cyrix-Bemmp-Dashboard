@@ -59,7 +59,7 @@
 .qt-card-acts { display: flex; gap: 8px; padding: 0 14px 13px; }
 .qt-card-acts > * { flex: 1 1 0; min-width: 0; width: auto; margin: 0; padding-left: 8px; padding-right: 8px; }
 .qt-card-acts > .mt-go { flex-grow: 1.4; }
-.qt-card-acts > * { font-size: 15px; min-height: 46px; }
+.qt-card-acts > * { font-size: 15px; min-height: 46px; border-radius: 16px; }
 
 /* One spare photo on the card (the user, 11 Nov). */
 .qt-card-body { grid-template-columns: minmax(0, 1fr) auto; }
