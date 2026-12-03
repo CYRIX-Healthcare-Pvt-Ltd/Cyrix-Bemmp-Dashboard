@@ -331,9 +331,9 @@ export default function UploadPanel({
                           {assetBusy === s.id
                             ? 'Reading the asset master…'
                             : assetRows[s.id]
-                              ? `Assets ${assetRows[s.id].rows.toLocaleString()} · ${Object.entries(assetRows[s.id].categories ?? {})
-                                .filter(([k]) => k === 'AMC' || k === 'CAMC').map(([k, v]) => `${k} ${v.toLocaleString()}`).join(' · ')}`
-                                + ` · ${assetRows[s.id].uploaded_by_name ? `${assetRows[s.id].uploaded_by_name}${assetRows[s.id].uploaded_by_code ? ` (${assetRows[s.id].uploaded_by_code})` : ''} · ` : ''}${ago(assetRows[s.id].uploaded_at)}`
+                              ? (<>{`Assets ${assetRows[s.id].rows.toLocaleString()} · ${Object.entries(assetRows[s.id].categories ?? {})
+                                .filter(([k]) => k === 'AMC' || k === 'CAMC').map(([k, v]) => `${k} ${v.toLocaleString()}`).join(' · ')} · `}
+                                <span className="shared-who">{`${assetRows[s.id].uploaded_by_name ? `${assetRows[s.id].uploaded_by_name}${assetRows[s.id].uploaded_by_code ? ` (${assetRows[s.id].uploaded_by_code})` : ''} · ` : ''}${ago(assetRows[s.id].uploaded_at)}`}</span></>)
                               : 'No asset master'}
                         </div>
                       )}
