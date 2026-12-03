@@ -300,7 +300,8 @@ export default function UploadPanel({
                   ) : (
                     <>
                       <div className="upload-sub">
-                        {up
+                        {/* The newest copy: the team's when it is newer than this browser's (the user, 3 Dec). */}
+                        {up && !(pub && new Date(pub.uploaded_at) > new Date(up.uploadedAt))
                           ? `${up.rows.toLocaleString()} tickets · ${up.filename} · ${ago(up.uploadedAt)}`
                           : (pub
                             ? `${pub.rows.toLocaleString()} tickets · ${pub.filename ?? 'shared export'} · ${ago(pub.uploaded_at)}`
