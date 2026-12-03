@@ -1651,7 +1651,16 @@ export default function MeetingTab({
 
   const commit = useCallback((ticket, key) => async (value) => {
     const updated = await saveField(state, ticket, key, value);
-    setNotes((prev) => new Map(prev).set(ticket, updated));
+    // Keep what was added on load and is not in the saved row — the Revive Lab request, its dates and status, Care 360's
+    // export status — so typing in a column no longer blanks the RL ticket (the user, 3 Dec).
+    setNotes((prev) => {
+      const was = prev.get(ticket) ?? {};
+      const keep = {};
+      for (const k of ['rl_given', 'rl_back', 'rl_status_label', 'rl_status_tones', 'fromTm']) if (was[k] !== undefined) keep[k] = was[k];
+      if (updated?.rl_code == null && was.rl_code != null && key !== 'rl_code') keep.rl_code = was.rl_code;
+      if (updated?.ticket_status == null && was.ticket_status != null && key !== 'ticket_status') keep.ticket_status = was.ticket_status;
+      return new Map(prev).set(ticket, { ...updated, ...keep });
+    });
     if (key === 'ticket_status') window.dispatchEvent(new Event('care-status-changed'));
   }, [state]);
 

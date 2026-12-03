@@ -221,6 +221,21 @@ export async function loadNotes(state, tickets, onStep) {
   return out;
 }
 
+/** The calls closed since the tracker began, with what was entered on them (the user, 3 Dec). View only. */
+export async function loadClosed(state) {
+  if (!supabase) return [];
+  const out = [];
+  for (let i = 0; ; i += 1) {
+    const { data, error } = await supabase.from('meeting_note').select(selectFor(state))
+      .eq('state', state).not('closed_on', 'is', null)
+      .order('closed_on', { ascending: false }).order('ticket')
+      .range(i * PAGE, i * PAGE + PAGE - 1);
+    if (error) throw error;
+    out.push(...data);
+    if (data.length < PAGE) return out;
+  }
+}
+
 /**
  * Writes one field of one ticket.
  *

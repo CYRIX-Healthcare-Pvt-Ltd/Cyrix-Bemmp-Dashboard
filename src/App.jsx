@@ -19,6 +19,7 @@ import Logo, { Tagline } from './components/Logo.jsx';
 import SideNav from './components/SideNav.jsx';
 import AdminTab from './components/AdminTab.jsx';
 import MeetingTab from './components/MeetingTab.jsx';
+import ClosedCalls from './components/ClosedCalls.jsx';
 import Boundary from './components/Boundary.jsx';
 import {
   supabase, isConfigured, loadProfile, signOut, canEditMeeting, isAdmin, firstName, canUseCyra,
@@ -409,6 +410,7 @@ function savedView() {
 
 /** Sub-tab id for the tracker. A string, so it can never collide with a bucket. */
 const TRACKER = 'tracker';
+const CLOSED = 'closed';
 
 const ordinal = (n) => {
   const s = ['th', 'st', 'nd', 'rd'];
@@ -467,7 +469,7 @@ export default function App() {
     // Whether this account may open the tracker is not known yet — see
     // `callView` below, which answers that on every render rather than
     // correcting this once and losing what was chosen.
-    const known = want === TRACKER || Object.values(BUCKET).includes(want);
+    const known = want === TRACKER || want === CLOSED || Object.values(BUCKET).includes(want);
     return known ? want : BUCKET.OPEN;
   });
   const [drawerRow, setDrawerRow] = useState(null);
@@ -543,7 +545,7 @@ export default function App() {
    * Somebody who genuinely cannot open it sees the bucket for as long as
    * that is true, and their saved choice costs nothing.
    */
-  let callView = wantedCallView === TRACKER && !showMeeting
+  let callView = (wantedCallView === TRACKER || wantedCallView === CLOSED) && !showMeeting
     ? BUCKET.OPEN
     : wantedCallView;
   // Uttar Pradesh: the tracker, or — for somebody who cannot open it — the
@@ -1140,7 +1142,7 @@ export default function App() {
   }, [series, metric, ds, referenceDay]);
 
   const bucketRows = useMemo(
-    () => (idx && callView !== TRACKER
+    () => (idx && callView !== TRACKER && callView !== CLOSED
       ? (care ? [...rowsInBucket(ds, idx, BUCKET.OPEN), ...rowsInBucket(ds, idx, BUCKET.PARKED)] : rowsInBucket(ds, idx, callView))
       : []),
     [ds, idx, callView, care],
@@ -1763,7 +1765,7 @@ export default function App() {
             contractTypes={contractTypes}
             ticketStatuses={care ? statusChoices : null}
             slotRef={care ? setBarSlot : null}
-            slotTall={activeTab === 'performance' || (activeTab === 'calls' && callView !== TRACKER)}
+            slotTall={activeTab === 'performance' || (activeTab === 'calls' && callView !== TRACKER && callView !== CLOSED)}
           />
         )}
 
@@ -1945,11 +1947,24 @@ export default function App() {
                     Ticket tracker
                   </button>
                 )}
+                {showMeeting && (
+                  <button
+                    type="button" role="tab"
+                    aria-selected={callView === CLOSED}
+                    onClick={() => setCallView(CLOSED)}
+                  >
+                    Closed
+                  </button>
+                )}
               </div>
             </div>
             )}
 
-            {callView === TRACKER ? (
+            {callView === CLOSED ? (
+              <Boundary name="Closed calls" resetKey={`${stateId}-closed`}>
+                <ClosedCalls key={`closed-${stateId}`} state={stateId} ds={ds} onSelectRow={setDrawerRow} />
+              </Boundary>
+            ) : callView === TRACKER ? (
               /*
                * The whole open backlog, not the selected month.
                *
