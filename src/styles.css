@@ -4488,3 +4488,6 @@ textarea.cell.cell-text { resize: none; overflow: hidden; white-space: pre-wrap;
 .closed-dates { display: inline-flex; gap: 8px; font-size: 12px; color: var(--text-secondary); }
 .closed-dates input { height: 34px; border: 1px solid var(--border); border-radius: 8px; padding: 0 6px; background: var(--surface); color: var(--text-primary); font: inherit; }
 .meeting-table td.entry-text { white-space: normal; overflow-wrap: break-word; }
+
+.shared-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--status-good); margin-right: 6px; vertical-align: 1px; }
+.shared-who { color: var(--status-good); font-weight: 600; }

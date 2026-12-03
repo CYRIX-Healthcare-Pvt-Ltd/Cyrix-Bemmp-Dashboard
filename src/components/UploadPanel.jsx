@@ -299,6 +299,13 @@ export default function UploadPanel({
                     </div>
                   ) : (
                     <>
+                      {isConfigured() && pub && !canShare ? (
+                        /* Shared and current: one line — tickets, file, who, when (the user, 3 Dec: "same row … time repeating"). */
+                        <div className="upload-sub">
+                          <span className="shared-dot" aria-hidden="true" />
+                          {`${pub.rows.toLocaleString()} tickets · ${pub.filename ?? 'shared export'} · `}<span className="shared-who">{`${sharedBy(pub).replace(/^ by /, '').replace(/^ with the team$/, 'Shared')} · ${ago(pub.uploaded_at)}`}</span>
+                        </div>
+                      ) : (
                       <div className="upload-sub">
                         {/* The newest copy: the team's when it is newer than this browser's (the user, 3 Dec). */}
                         {up && !(pub && new Date(pub.uploaded_at) > new Date(up.uploadedAt))
@@ -309,7 +316,8 @@ export default function UploadPanel({
                               ? `${server.rows.toLocaleString()} tickets · built on the server`
                               : `Expects ${s.file}`))}
                       </div>
-                      {isConfigured() && (up || pub) && (
+                      )}
+                      {isConfigured() && (up || pub) && canShare && (
                         <div className={`share-state${canShare ? ' is-local' : ''}`}>
                           {canShare
                             ? (pub
