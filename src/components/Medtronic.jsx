@@ -236,9 +236,9 @@ function inPeriod(day, p) {
   return (!p.from || day >= p.from) && (!p.to || day <= p.to);
 }
 
-function Tile({ label, value, note, tint, i, onClick, icon }) {
+function Tile({ label, value, note, tint, i, onClick, icon, dur }) {
   return (
-    <button type="button" className="kpi clickable" style={{ '--k-tint': tint, '--i': i }} onClick={onClick}>
+    <button type="button" className={`kpi clickable${dur ? ' is-dur' : ''}`} style={{ '--k-tint': tint, '--i': i }} onClick={onClick}>
       <div className="k-top">
         <span className="k-label">{label}</span>
         <span className="k-icon">{icon}</span>
@@ -376,7 +376,7 @@ function Dashboard({ tickets: allTickets, tatTickets, lead, role, team, onList, 
         <Tile i={4} label="Completed" value={f.completed.length} tint="var(--status-good)"
               onClick={() => onList('completed')}
               icon={<Ico d={<><circle cx="12" cy="12" r="8.5" /><path d="M8 12.5l2.7 2.7L16.5 9.5" /></>} />} />
-        <Tile i={5} label="Completion TAT" value={fmtDur(totalTat)} tint="var(--series-5)"
+        <Tile i={5} dur label="Completion TAT" value={fmtDur(totalTat)} tint="var(--series-5)"
               note={jobTat != null ? `Job ${fmtDur(jobTat)}` : null}
               onClick={() => onList('completed')}
               icon={<Ico d={<><path d="M6 3.5h12M6 20.5h12" /><path d="M7.5 3.5c0 4 9 5 9 8.5s-9 4.5-9 8.5M16.5 3.5c0 4-9 5-9 8.5s9 4.5 9 8.5" /></>} />} />
@@ -935,7 +935,7 @@ function Tickets({ tickets: own, teamTickets = [], lead, role, team, startView, 
         {narrow && (
           <Picker title="Sort" value={sort} onChange={setSort} options={SORTS.map(([id, label]) => ({ value: id, label }))} />
         )}
-        <button type="button" className="mt-btn" disabled={!shown.length} onClick={() => void download()}>
+        <button type="button" className="mt-btn mt-excel" disabled={!shown.length} onClick={() => void download()}>
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 4v11M8 11l4 4 4-4" /><path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" /></svg>
           Excel {shown.length}
         </button>

@@ -844,3 +844,11 @@
 .mt-edit-box .mt-field > span { font-size: 12px; color: var(--text-secondary); }
 .mt-edit-box input[type='text'] { padding: 9px 12px; border-radius: 10px; border: 1px solid var(--border, #333); background: transparent; color: inherit; font: inherit; font-size: 16px; }
 .mt-edit-act { display: flex; justify-content: flex-end; gap: 8px; }
+
+/* A duration on one line, a size smaller (5 Dec). */
+.mt-tiles .kpi.is-dur .k-value { white-space: nowrap; font-size: clamp(18px, 1.6vw, 26px); }
+/* Search smaller, Excel green at the end of the filter row (5 Dec). */
+.mt-filters .mt-search { flex: 0 1 220px; min-width: 160px; }
+.mt-filters .mt-excel { margin-left: auto; flex: none; white-space: nowrap; background: #16a34a; border-color: #16a34a; color: #fff; }
+.mt-filters .mt-excel:hover:not(:disabled) { background: #15803d; border-color: #15803d; }
+@media (max-width: 640px) { .mt-filters .mt-search { flex: 1 1 100%; } }
