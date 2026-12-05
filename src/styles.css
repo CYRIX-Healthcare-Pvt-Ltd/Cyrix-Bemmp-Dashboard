@@ -1378,7 +1378,7 @@ tbody tr[aria-selected='true'] td:first-child { box-shadow: inset 3px 0 0 var(--
 /* Cyra's mark and name, together — a face for the thing you are talking to
    rather than a label saying "Assistant". */
 .assistant-id { display: flex; align-items: center; gap: 11px; min-width: 0; }
-.cyra-mark {
+.cyra-face {
   display: grid; place-items: center; flex: none;
   width: 36px; height: 36px; border-radius: 50%;
   color: var(--series-1);
@@ -4491,3 +4491,45 @@ textarea.cell.cell-text { resize: none; overflow: hidden; white-space: pre-wrap;
 
 .shared-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--status-good); margin-right: 6px; vertical-align: 1px; }
 .shared-who { color: var(--status-good); font-weight: 600; }
+
+/*
+ * The shared Cyrix frame (cyrix-nav-kit v3.2, 5 Dec 2026): CyraMark, Go to…,
+ * the profile card and the side-menu choice come from kit-frame.css, which
+ * takes its colours from --kf-* variables. These point them at this
+ * stylesheet's tokens, so both themes follow. .kf-switch is portalled to
+ * <body> and carries its own defaults, hence the second selector.
+ */
+:root, :root .kf-switch {
+  --kf-surface: var(--surface);
+  --kf-page: var(--page);
+  --kf-border: var(--border);
+  --kf-text: var(--text-primary);
+  --kf-text-2: var(--text-secondary);
+  --kf-muted: var(--text-muted);
+  --kf-wash: var(--hover-wash);
+  --kf-red: var(--brand-red);
+  --kf-shadow: var(--shadow-lg);
+}
+.kit-hide { display: none; }
+.brand-home .cyra-mark { color: var(--text-primary); }
+
+/* The side-menu choice opens upwards from the foot of the rail. */
+.sidenav-mode { position: relative; }
+.sidenav-mode .kf-menu { left: 0; bottom: calc(100% + 4px); }
+
+/*
+ * Expand on hover: the names float over the page at the panel's width while
+ * the pointer is on the rail, and the grid column stays at the rail's 60px —
+ * a column that resized under a passing mouse would shove every figure.
+ */
+@media (min-width: 861px) {
+  .sidenav.is-peek {
+    z-index: 25;
+    width: calc(var(--nav-full, 208px) + 16px);
+    margin: -8px 0 0 -8px; padding: 8px;
+    border-radius: var(--radius-md, 14px);
+    background: var(--surface);
+    box-shadow: var(--shadow-lg);
+  }
+}
+.kf-card.kf-card-fixed { position: fixed; z-index: 70; }

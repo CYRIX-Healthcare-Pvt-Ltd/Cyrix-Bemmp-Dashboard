@@ -10,6 +10,7 @@ import { createRoot } from 'react-dom/client';
 import '@fontsource-variable/inter';
 import App from './App.jsx';
 import './styles.css';
+import './kit-frame.css';
 
 /*
   A number box changes only by typing: the mouse wheel over a focused one changed its value (Travel, 22 Oct;

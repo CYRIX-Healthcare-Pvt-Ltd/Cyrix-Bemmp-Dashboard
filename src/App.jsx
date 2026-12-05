@@ -15,7 +15,8 @@ import {
   accruingRows, closurePenalty, penaltyEligibleThrough, ftfrSettledThrough,
   maxResolvedDay, defaultFiltersFor, isFirstTimeFix, areaLimitFor, setAreaLimit,
 } from './data/query.js';
-import Logo, { Tagline } from './components/Logo.jsx';
+import { CyraMark } from './components/CyraMark.jsx';
+import KitAccount from './components/KitAccount.jsx';
 import SideNav from './components/SideNav.jsx';
 import AdminTab from './components/AdminTab.jsx';
 import MeetingTab from './components/MeetingTab.jsx';
@@ -917,10 +918,6 @@ export default function App() {
 
   const referenceDay = ds ? ds.meta.dateRange.maxDay : 0;
 
-  useEffect(() => {
-    if (ds) document.title = `BEMMP Dashboard — ${ds.meta.name}`;
-  }, [ds]);
-
   /*
    * The account's area scope, resolved against this export's dictionaries.
    *
@@ -1579,12 +1576,11 @@ export default function App() {
                   this app's /bemmp base. */}
               {emptyCare && <button type="button" className="project-home-back" onClick={toProjects} aria-label="Back to projects">‹</button>}
               <a className="brand-home" href="/" aria-label="All Cyrix modules" title="All Cyrix modules">
-                <Logo height={36} />
+                <CyraMark />
               </a>
               <div className="brand-divider" aria-hidden="true" />
               <div className="brand-text">
                 <h1>BEMMP Service Dashboard</h1>
-                <Tagline />
               </div>
             </div>
             {/* This screen has no rail to put them in — there is no dataset
@@ -1592,18 +1588,9 @@ export default function App() {
                 in the masthead here and move into the rail on the screen
                 that has one. */}
             <div className="masthead-right">
-              {profile && (
-                <span className="who" title={`Signed in as ${profile.code}`}>
-                  <span className="who-name">{firstName(profile)}</span>
-                  <Avatar name={profile.full_name} src={profile.avatar} />
-                </span>
-              )}
-              <div className="toggle-group">
-                <ThemeToggle />
-              </div>
-              {profile && (
-                <button type="button" className="sign-out" onClick={signOutToPortal} title="Sign out"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M15 17l5-5-5-5" /><path d="M20 12H9" /><path d="M12 20H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h6" /></svg><span>Sign out</span></button>
-              )}
+              <KitAccount profile={profile} onSignOut={signOutToPortal}>
+                <ThemeToggle className="icon-toggle" labelClassName="kit-hide" />
+              </KitAccount>
             </div>
           </header>
           {/* Only this account's contracts: offering a Kerala coordinator the
@@ -1640,12 +1627,11 @@ export default function App() {
         <header className="masthead">
           <div className="brand">
             <a className="brand-home" href="/" aria-label="All Cyrix modules" title="All Cyrix modules">
-              <Logo height={36} />
+              <CyraMark />
             </a>
             <div className="brand-divider" aria-hidden="true" />
             <div className="brand-text">
               <h1>BEMMP Service Dashboard</h1>
-              <Tagline />
               <div className="sub">
                 <span className="live-dot" aria-hidden="true" />
                 {meta.name} · {meta.rows.toLocaleString()} tickets ·{' '}
@@ -1665,33 +1651,14 @@ export default function App() {
             )}
             <div className="toggle-group">
               <RefreshButton onRefreshed={onRefreshed} />
-              {/* On a desktop, loading data, the theme and signing out live
-                  in the rail. What stays here belongs to the figures on
-                  screen — which contract, and how fresh — not the session. */}
             </div>
-            {/* On a phone the rail is a strip along the bottom carrying the
-                sections, so the account controls come back up here — which
-                is where Spare keeps them at this width too. Icons only:
-                their labels are hidden below 860px, and four labelled pills
-                would be wider than the phone.
-
-                The face and the name belong to this group rather than
-                sitting above it. On a desktop the rail already carries
-                both, pinned to its foot, so a second copy in the masthead
-                was the same person shown twice on one screen — and the
-                two are far enough apart that it reads as two accounts
-                before it reads as one. Below 861px .sidenav-foot is
-                display:none and this is the only copy, which is exactly
-                the condition `narrow` already describes. */}
-            {narrow && (
-              <>
-                {profile && (
-                  <span className="who" title={`Signed in as ${profile.code}`}>
-                    <span className="who-name">{firstName(profile)}</span>
-                    <Avatar name={profile.full_name} src={profile.avatar} />
-                  </span>
-                )}
-                <ThemeToggle />
+            {/* Go to… (Ctrl+K), the theme and the profile card: the same
+                top bar as every other module (cyrix-nav-kit, 5 Dec). On a
+                phone the Data button joins them, since the rail's foot is
+                not on screen there. */}
+            <KitAccount profile={profile} onSignOut={signOutToPortal}>
+              <ThemeToggle className="icon-toggle" labelClassName="kit-hide" />
+              {narrow && (
                 <button
                   type="button"
                   className="icon-toggle"
@@ -1701,19 +1668,8 @@ export default function App() {
                 >
                   <DataIcon />
                 </button>
-                {profile && (
-                  <button
-                    type="button"
-                    className="icon-toggle"
-                    onClick={signOutToPortal}
-                    title={`Signed in as ${profile.code} — sign out`}
-                    aria-label="Sign out"
-                  >
-                    <SignOutIcon />
-                  </button>
-                )}
-              </>
-            )}
+              )}
+            </KitAccount>
           </div>
         </header>
 

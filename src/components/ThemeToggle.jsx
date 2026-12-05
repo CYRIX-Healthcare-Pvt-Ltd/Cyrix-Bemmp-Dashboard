@@ -50,14 +50,23 @@ export default function ThemeToggle({
     document.documentElement.dataset.theme = theme;
     // Spare's Tailwind is darkMode:'class', so write that too.
     document.documentElement.classList.toggle('dark', theme === 'dark');
-    try { localStorage.setItem(KEY, theme); } catch { /* unstorable */ }
   }, [theme]);
+
+  // Written only when somebody presses the switch: the profile card's
+  // "System" is a choice too, and writing the resolved theme back on every
+  // mount would quietly turn it into Light or Dark.
+  const choose = (t) => {
+    try { localStorage.setItem(KEY, t); } catch { /* unstorable */ }
+    setTheme(t);
+  };
 
   // Another module, in another tab, on the same origin.
   useEffect(() => {
     const onStorage = (e) => {
       if (e.key === KEY && (e.newValue === 'light' || e.newValue === 'dark')) {
         setTheme(e.newValue);
+      } else if (e.key === KEY && e.newValue === 'system') {
+        setTheme(window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
       }
     };
     window.addEventListener('storage', onStorage);
@@ -70,7 +79,7 @@ export default function ThemeToggle({
   function toggle(event) {
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (reduced || typeof document.startViewTransition !== 'function') {
-      setTheme(next);
+      choose(next);
       return;
     }
 
@@ -90,7 +99,7 @@ export default function ThemeToggle({
     // flushSync is required: startViewTransition snapshots the DOM when its
     // callback returns, and a normal React update would not have landed by
     // then — it would snapshot the outgoing theme twice.
-    document.startViewTransition(() => { flushSync(() => setTheme(next)); });
+    document.startViewTransition(() => { flushSync(() => choose(next)); });
   }
 
   return (
