@@ -310,7 +310,8 @@ th {
 /* The brand block is the only flexible part: it shrinks so the controls on the
    right stay on the same row down to roughly 1150px, instead of wrapping the
    header into two stacked bands. */
-.brand { display: flex; align-items: center; gap: 14px; flex: 1 1 auto; min-width: 0; }
+.brand { display: flex; align-items: center; gap: 14px; flex: 1 1 0; min-width: 0; }
+/* Basis 0, not auto: a long line under the title (Care 360's date range, 5 Dec) shrinks with an ellipsis instead of pushing the controls onto a second row. */
 .logo { display: block; color: var(--text-primary); flex: none; }
 /* The mark is the way back to the portal's tiles. Inherit the colour, or
    the anchor's default blue reaches the SVG through currentColor. */
