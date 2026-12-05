@@ -11,14 +11,18 @@ import { createPortal } from 'react-dom';
  * Each option can carry a count, shown at the right.
  */
 export default function Picker({
-  value, options, onChange, title, placeholder, tone = '', disabled = false, bad = false,
+  value, options, onChange, title, placeholder, tone = '', disabled = false, bad = false, multi = false, allLabel,
 }) {
   const [open, setOpen] = useState(false);
   const [at, setAt] = useState(null);
   const btn = useRef(null);
   const menu = useRef(null);
-  const current = options.find((o) => o.value === value);
-  const changed = value !== '' && value != null && options[0]?.value === '';
+  // multi: value is a list; '' (the first option) clears it (the user, 5 Dec: checkboxes in the purpose filter).
+  const isOn = (v) => (multi ? (v === '' ? !value.length : value.includes(v)) : v === value);
+  const current = multi
+    ? { label: !value.length ? (allLabel ?? options[0]?.label) : value.length === 1 ? (options.find((o) => o.value === value[0])?.label ?? value[0]) : `${value.length} ${title.toLowerCase().includes('purpose') ? 'purposes' : 'chosen'}` }
+    : options.find((o) => o.value === value);
+  const changed = multi ? value.length > 0 : value !== '' && value != null && options[0]?.value === '';
 
   useLayoutEffect(() => {
     if (!open || !btn.current) return;
@@ -61,15 +65,19 @@ export default function Picker({
     };
   }, [open]);
 
-  const pick = (v) => { setOpen(false); if (v !== value) onChange(v); };
+  const pick = (v) => {
+    if (multi) { onChange(v === '' ? [] : value.includes(v) ? value.filter((x) => x !== v) : [...value, v]); return; }
+    setOpen(false); if (v !== value) onChange(v);
+  };
 
   const list = (
     <ul className="mt-pick-list" role="listbox" aria-label={title}>
       {options.map((o) => {
-        const on = o.value === value;
+        const on = isOn(o.value);
         return (
           <li key={o.value}>
             <button type="button" role="option" aria-selected={on} className="mt-pick-option" onClick={() => pick(o.value)}>
+              {multi && o.value !== '' && <input type="checkbox" className="mt-pick-check" checked={on} readOnly tabIndex={-1} aria-hidden="true" />}
               <span className="mt-pick-label">{o.label}</span>
               {o.count != null && <span className="mt-pick-count">{o.count}</span>}
               <svg className="mt-pick-tick" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor"

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import SideNav from './SideNav.jsx';
 import Picker from './Picker.jsx';
 import { ProjectMasthead } from './ProjectHome.jsx';
+import { writeSheet, saveBlob } from '../data/xlsx.js';
 import {
   roleOf, loadMtData, readTm, uploadTm, setFields, EDITABLE, assignTickets, closeCall, proofUrl, todayIst, ageDays, AGE_BANDS,
   acceptTickets, startTicket, setWorkStatus, WORK, WORK_DETAIL, workLabel, stageOf, STAGE_LABEL, tatOf, fmtDur, loadEvents,
@@ -210,6 +211,7 @@ export default function MedtronicApp({ me, profile, narrow, switcher, onSignOut 
       {opened && (
         <TicketSheet
           t={opened}
+          purposes={[...new Set(own.map((x) => x.purpose).filter(Boolean))].sort((a, b) => a.localeCompare(b))}
           role={role}
           lead={lead}
           team={assignTeam}
@@ -225,6 +227,7 @@ export default function MedtronicApp({ me, profile, narrow, switcher, onSignOut 
 /* ============================================================ dashboard == */
 
 const PERIODS = [['month', 'This month'], ['all', 'All time'], ['custom', 'Custom']];
+
 
 function inPeriod(day, p) {
   if (p.id === 'all') return true;
@@ -278,14 +281,16 @@ function countBy(list, key) {
   return [...m].map(([label, n]) => ({ label, n })).sort((a, b) => b.n - a.n || a.label.localeCompare(b.label));
 }
 
-function Dashboard({ tickets, tatTickets, lead, role, team, onList, action }) {
+function Dashboard({ tickets: allTickets, tatTickets, lead, role, team, onList, action }) {
   const [period, setPeriod] = useState({ id: 'month', from: '', to: '' });
   const today = todayIst();
+  // The period is the created date (the user, 5 Dec: "date filter not working, ie creating date"); Completed by its own date.
+  const tickets = useMemo(() => allTickets.filter((t) => inPeriod(istDay(t.created_on), period)), [allTickets, period]);
 
   const f = useMemo(() => {
     const stage = (id) => tickets.filter((t) => stageOf(t) === id);
     const open = tickets.filter((t) => !t.closed_by && t.status === 'open');
-    const completed = tickets.filter((t) => t.closed_by && inPeriod(t.closed_on, period));
+    const completed = allTickets.filter((t) => t.closed_by && inPeriod(t.closed_on, period));
 
     const ages = AGE_BANDS.map((b) => ({ label: b.label, n: 0, tint: null }));
     for (const t of open) {
@@ -312,7 +317,7 @@ function Dashboard({ tickets, tatTickets, lead, role, team, onList, action }) {
         };
       })(),
     };
-  }, [tickets, period, today]);
+  }, [tickets, allTickets, period, today]);
 
   const manages = role !== 'engineer';
   const spare = f.pending.filter((t) => t.work_status === 'waiting_spare').length;
@@ -717,7 +722,11 @@ function Tickets({ tickets: own, teamTickets = [], lead, role, team, startView, 
   };
   const [q, setQ] = useState('');
   const [eng, setEng] = useState('');
-  const [purpose, setPurpose] = useState(startPurpose ?? '');
+  const [purpose, setPurpose] = useState(() => (startPurpose ? [startPurpose] : []));
+  /** Created date: All time / This month / Custom From – To (the user, 5 Dec). */
+  const [made, setMade] = useState('all');
+  const [mFrom, setMFrom] = useState('');
+  const [mTo, setMTo] = useState('');
   const [due, setDue] = useState(() => (CLOSES.some(([v]) => v === startClose) ? startClose : ''));
   const [sort, setSort] = useState('created-desc');
   /** Closed date: All time / This month / Custom From – To (the user, 19 Nov: "need filters"). */
@@ -765,7 +774,11 @@ function Tickets({ tickets: own, teamTickets = [], lead, role, team, startView, 
     const list = tickets.filter((t) => {
       if (!inView(t)) return false;
       if (eng === '-' ? t.engineer_code : eng && t.engineer_code !== eng) return false;
-      if (purpose && t.purpose !== purpose) return false;
+      if (purpose.length && !purpose.includes(t.purpose ?? '')) return false;
+      if (made !== 'all') {
+        const d = istDay(t.created_on) ?? '';
+        if (made === 'month' ? d.slice(0, 7) !== today.slice(0, 7) : (!d || (mFrom && d < mFrom) || (mTo && d > mTo))) return false;
+      }
       if (!closeMatch(t, due, today)) return false;
       if ((view === 'closed' || view === 'completed') && period !== 'all') {
         const d = t.closed_on ?? '';
@@ -782,7 +795,7 @@ function Tickets({ tickets: own, teamTickets = [], lead, role, team, startView, 
       return (dir === 'asc' ? c : -c) || a.wo.localeCompare(b.wo);
     });
     return list;
-  }, [tickets, inView, eng, purpose, due, manages, q, sort, today, view, period, from, to]);
+  }, [tickets, inView, eng, purpose, due, manages, q, sort, today, view, period, from, to, made, mFrom, mTo]);
 
   const canPick = (t) => manager && !t.closed_by;
   // Only the steps a tab has reached (the user, 23 Nov: none in To accept, no Started in To start).
@@ -798,6 +811,24 @@ function Tickets({ tickets: own, teamTickets = [], lead, role, team, startView, 
     if (k === key) return `${key}-${d === 'asc' ? 'desc' : 'asc'}`;
     return `${key}-${key === 'created' || key === 'age' ? 'desc' : 'asc'}`;
   });
+  // The tickets on screen, filters and all, with where each stands now (the user, 5 Dec).
+  const download = async () => {
+    const at = (v) => (v ? new Date(v).toLocaleString('en-GB', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '');
+    const d = (v) => (v ? dayOf(v) : '');
+    const cols = [
+      ['SAP no', (t) => refOf(t)], ['SAP service order', (t) => t.sap_order], ['Work order', (t) => t.wo],
+      ['Account', (t) => t.account], ['Site', (t) => t.site], ['City', (t) => t.city], ['Product', (t) => t.product],
+      ['Purpose', (t) => t.purpose], ['Created', (t) => d(t.created_on)], ['Close by', (t) => closeBy(t, today).by ? d(closeBy(t, today).by) : ''],
+      ['Expected closure', (t) => d(t.due_on)], ['Engineer', (t) => t.engineer_name], ['Status', (t) => stateOf(t).label],
+      ['Assigned', (t) => at(t.assigned_at)], ['Accepted', (t) => at(t.accepted_at)], ['Started', (t) => at(t.started_at)],
+      ['Completed', (t) => (t.closed_by ? d(t.closed_on) : '')], ['CSAT', (t) => (t.csat == null ? '' : t.csat ? 'Yes' : 'No')],
+      ['Medtronic', (t) => (t.mt_closed_on ? `Closed ${d(t.mt_closed_on)}` : 'Open')], ['Order status', (t) => t.order_status],
+    ];
+    const rows = shown.map((t) => Object.fromEntries(cols.map(([h, f], i) => [`c${i}`, f(t) ?? ''])));
+    saveBlob(await writeSheet({ sheetName: 'Medtronic tickets', columns: cols.map(([h], i) => ({ header: h, key: `c${i}` })), rows }),
+      `medtronic-tickets-${today}.xlsx`);
+  };
+
   const mark = (key) => {
     const [k, d] = sort.split('-');
     return k === key ? <span className="sort-mark">{d === 'asc' ? '▲' : '▼'}</span> : null;
@@ -850,14 +881,28 @@ function Tickets({ tickets: own, teamTickets = [], lead, role, team, startView, 
         )}
         <Picker
           title="Purpose of visit"
+          multi
           value={purpose}
-          onChange={setPurpose}
+          onChange={(v) => { setPurpose(v); setLimit(PAGE); }}
           options={[
             { value: '', label: 'All purposes', count: engineers.all },
             ...purposes.map(([p, n]) => ({ value: p, label: p, count: n })),
-            ...(purpose && !purposes.some(([p]) => p === purpose) ? [{ value: purpose, label: purpose, count: 0 }] : []),
+            ...purpose.filter((x) => !purposes.some(([p]) => p === x)).map((x) => ({ value: x, label: x, count: 0 })),
           ]}
         />
+        <Picker
+          title="Created"
+          value={made}
+          onChange={(v) => { setMade(v); setLimit(PAGE); }}
+          options={[{ value: 'all', label: 'Created: All time' }, { value: 'month', label: 'Created: This month' }, { value: 'custom', label: 'Created: Custom' }]}
+        />
+        {made === 'custom' && (
+          <div className="mt-range">
+            <input type="date" value={mFrom} max={mTo || undefined} onChange={(e) => { setMFrom(e.target.value); setLimit(PAGE); }} aria-label="Created from" />
+            <span>–</span>
+            <input type="date" value={mTo} min={mFrom || undefined} onChange={(e) => { setMTo(e.target.value); setLimit(PAGE); }} aria-label="Created to" />
+          </div>
+        )}
         <Picker
           title="Medtronic"
           value={mt}
@@ -890,6 +935,10 @@ function Tickets({ tickets: own, teamTickets = [], lead, role, team, startView, 
         {narrow && (
           <Picker title="Sort" value={sort} onChange={setSort} options={SORTS.map(([id, label]) => ({ value: id, label }))} />
         )}
+        <button type="button" className="mt-btn" disabled={!shown.length} onClick={() => void download()}>
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 4v11M8 11l4 4 4-4" /><path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" /></svg>
+          Excel {shown.length}
+        </button>
       </div>
 
       {manager && pickable.length > 0 && (
@@ -1122,7 +1171,54 @@ function Row({ label, children }) {
   return <div className="dl-row"><dt>{label}</dt><dd>{children || '—'}</dd></div>;
 }
 
-function TicketSheet({ t, role, lead, team, profile, onClose, onChanged }) {
+/**
+ * The manager corrects the site and purpose (the user, 5 Dec). Saved through mt_set_fields, so the next TM upload
+ * keeps them (fixed_cols) and the ticket's history has a line for each.
+ */
+function EditSitePurpose({ t, purposes, onDone }) {
+  const [open, setOpen] = useState(false);
+  const [site, setSite] = useState(t.site ?? t.account ?? '');
+  const [purpose, setPurpose] = useState(t.purpose ?? '');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  if (!open) {
+    return (
+      <div className="mt-edit-row">
+        <button type="button" className="mt-btn" onClick={() => setOpen(true)}>Edit site / purpose</button>
+      </div>
+    );
+  }
+  const save = async () => {
+    setErr('');
+    if (!site.trim()) { setErr('Enter the site'); return; }
+    if (!purpose) { setErr('Choose the purpose'); return; }
+    const row = { ref: refOf(t) }; const cols = [];
+    if (site.trim() !== (t.site ?? t.account ?? '')) { row.site = site.trim(); cols.push('site'); }
+    if (purpose !== (t.purpose ?? '')) { row.purpose = purpose; cols.push('purpose'); }
+    if (!cols.length) { setOpen(false); return; }
+    setBusy(true);
+    try { await setFields([row], cols); setOpen(false); await onDone(`${refOf(t)} saved`); } catch (e) { setErr(e.message); }
+    setBusy(false);
+  };
+  const opts = [...new Set([...(t.purpose ? [t.purpose] : []), ...purposes])];
+  return (
+    <div className="mt-edit-box">
+      <label className="mt-field"><span>Site</span>
+        <input type="text" value={site} onChange={(e) => setSite(e.target.value)} placeholder="Site" />
+      </label>
+      <label className="mt-field"><span>Purpose</span>
+        <Picker title="Purpose of visit" value={purpose} onChange={setPurpose} placeholder="Choose" options={opts.map((p) => ({ value: p, label: p }))} />
+      </label>
+      <div className="mt-edit-act">
+        <button type="button" className="mt-btn" disabled={busy} onClick={() => setOpen(false)}>Cancel</button>
+        <button type="button" className="mt-btn mt-btn-primary" disabled={busy} onClick={() => void save()}>{busy ? 'Saving…' : 'Save'}</button>
+      </div>
+      {err && <p className="mt-err">{err}</p>}
+    </div>
+  );
+}
+
+function TicketSheet({ t, purposes = [], role, lead, team, profile, onClose, onChanged }) {
   const s = stateOf(t);
   const mine = sameCode(t.engineer_code, profile?.code) && !t.closed_by;
   const canClose = mine && Boolean(t.started_at);
@@ -1175,6 +1271,7 @@ function TicketSheet({ t, role, lead, team, profile, onClose, onChanged }) {
             {!canAssign && (
               <Fact icon="user" label="Engineer">{t.engineer_name ?? 'Not assigned'}</Fact>
             )}
+            {role === 'manager' && <EditSitePurpose t={t} purposes={purposes} onDone={onChanged} />}
             <Fact icon="hospital" label="Site">{t.site ?? t.account}</Fact>
             <Fact icon="pin" label="City">{t.city}</Fact>
             <Fact icon="box" label="Product">{t.product}</Fact>
