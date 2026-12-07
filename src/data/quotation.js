@@ -57,6 +57,8 @@ const STEP_FN = {
 };
 export const tlDecline = (id, p) => rpc('qt_tl_decline', { p_id: id, p });
 export const act = (step, id, p) => rpc(STEP_FN[step], { p_id: id, p });
+/** The signed quotation attached later, any step until closed (0105). */
+export const attachSigned = (id, files, note) => rpc('qt_attach_signed', { p_id: id, p_files: files, p_note: note || null });
 
 /* ------------------------------------------------------------ words -- */
 
@@ -121,6 +123,8 @@ const STATUS = {
 };
 export const statusOf = (r) => {
   const on = Boolean(r.accepted_by);
+  // PO saved, nothing sent yet (the user, 3 Dec: QR-203 read as still processing).
+  if (r.step === 'purchase_dispatch' && r.po_no && !r.track_no) return 'PO done · Pending dispatch';
   if (r.step === 'coord_pr') return on ? 'PR processing' : r.kind === 'request' && !isCamc(r) ? 'Quotation approved' : 'Sent to Coordinator for PR';
   if (r.step === 'receipt') return on ? 'Engineer confirming receipt' : (r.faulty_qty > 0 ? 'Replacement dispatched to engineer' : 'Dispatched to engineer');
   if (r.step === 'return_dispatch') { const who = r.kind === 'stock' ? 'Coordinator' : 'Engineer'; return on ? `${who} sending the faulty spare back` : `${who} to send the faulty spare back`; }
@@ -149,7 +153,7 @@ export const ACTIONS = {
   replacement_received: 'Received the replacement', cancel_po: 'Cancelled the PO', to_stock: 'Moved to stock',
   returned: 'Sent the faulty spare back', replacement: 'Dispatched a replacement', reopen: 'Reopened', note: 'Note',
   consume: 'Used from stock', send_back: 'Sent back to correct', reject: 'Rejected', resend: 'Corrected and sent again',
-  withdraw: 'Withdrawn', quote: 'Sent the quotation', requote: 'Revised quotation sent again', ping: 'Notified again', quote_yes: 'Customer approved the quotation', quote_no: 'Customer did not approve the quotation',
+  withdraw: 'Withdrawn', quote: 'Sent the quotation', requote: 'Revised quotation sent again', ping: 'Notified again', quote_yes: 'Customer approved the quotation', signed: 'Signed quotation attached', quote_no: 'Customer did not approve the quotation',
   transfer: 'Transferred',
 };
 

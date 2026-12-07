@@ -15,10 +15,12 @@ import {
   accruingRows, closurePenalty, penaltyEligibleThrough, ftfrSettledThrough,
   maxResolvedDay, defaultFiltersFor, isFirstTimeFix, areaLimitFor, setAreaLimit,
 } from './data/query.js';
-import Logo, { Tagline } from './components/Logo.jsx';
+import { CyraMark } from './components/CyraMark.jsx';
+import KitAccount from './components/KitAccount.jsx';
 import SideNav from './components/SideNav.jsx';
 import AdminTab from './components/AdminTab.jsx';
 import MeetingTab from './components/MeetingTab.jsx';
+import ClosedCalls from './components/ClosedCalls.jsx';
 import Boundary from './components/Boundary.jsx';
 import {
   supabase, isConfigured, loadProfile, signOut, canEditMeeting, isAdmin, firstName, canUseCyra,
@@ -30,7 +32,9 @@ import ProjectHome from './components/ProjectHome.jsx';
 import MedtronicApp from './components/Medtronic.jsx';
 import { MEDTRONIC, loadMtMe, roleOf } from './data/medtronic.js';
 import PmApp from './components/PmChecklist.jsx';
+import CalibrationApp from './components/Calibration.jsx';
 import { PM_PROJECT, loadPmMe } from './data/pm.js';
+import { CAL_PROJECT, loadCalMe } from './data/calibration.js';
 import QuotationApp from './components/Quotation.jsx';
 import { QT_PROJECT, loadQtMe } from './data/quotation.js';
 import RefreshButton from './components/RefreshButton.jsx';
@@ -383,6 +387,8 @@ const VIEW_KEY = 'bemmp-view';
  */
 const PROJECT_KEY = 'bemmp-project';
 function savedProject() {
+  // ?open=cal (or qt, mt, pm, a contract) opens that module straight away: links from the old sheets (the user, 3 Dec).
+  try { const open = new URLSearchParams(window.location.search).get('open'); if (open) return open; } catch { /* no link */ }
   try { return wasReloaded() ? localStorage.getItem(PROJECT_KEY) || null : null; } catch { return null; }
 }
 
@@ -407,6 +413,7 @@ function savedView() {
 
 /** Sub-tab id for the tracker. A string, so it can never collide with a bucket. */
 const TRACKER = 'tracker';
+const CLOSED = 'closed';
 
 const ordinal = (n) => {
   const s = ['th', 'st', 'nd', 'rd'];
@@ -436,7 +443,7 @@ export default function App() {
   const [states, setStates] = useState(null);
   const [picked, setPicked] = useState(savedProject);
   const [stateId, setStateId] = useState(() => (
-    picked && picked !== MEDTRONIC.id && picked !== PM_PROJECT.id && picked !== QT_PROJECT.id ? picked : localStorage.getItem(STATE_KEY) || 'kl'
+    picked && picked !== MEDTRONIC.id && picked !== PM_PROJECT.id && picked !== QT_PROJECT.id && picked !== CAL_PROJECT.id ? picked : localStorage.getItem(STATE_KEY) || 'kl'
   ));
   const [ds, setDs] = useState(null);
   const [busy, setBusy] = useState(true);
@@ -465,7 +472,7 @@ export default function App() {
     // Whether this account may open the tracker is not known yet — see
     // `callView` below, which answers that on every render rather than
     // correcting this once and losing what was chosen.
-    const known = want === TRACKER || Object.values(BUCKET).includes(want);
+    const known = want === TRACKER || want === CLOSED || Object.values(BUCKET).includes(want);
     return known ? want : BUCKET.OPEN;
   });
   const [drawerRow, setDrawerRow] = useState(null);
@@ -489,6 +496,8 @@ export default function App() {
   const [mtMe, setMtMe] = useState(undefined);
   // The same for the PM checklist.
   const [pmMe, setPmMe] = useState(undefined);
+  // Calibration (0103): E9999 and E6666 only for now; null for everybody else.
+  const [calMe, setCalMe] = useState(undefined);
   const [qtMe, setQtMe] = useState(undefined);
   /* Which export the current filter selection was built for. See the loader. */
   const loadedSig = useRef(null);
@@ -539,7 +548,7 @@ export default function App() {
    * Somebody who genuinely cannot open it sees the bucket for as long as
    * that is true, and their saved choice costs nothing.
    */
-  let callView = wantedCallView === TRACKER && !showMeeting
+  let callView = (wantedCallView === TRACKER || wantedCallView === CLOSED) && !showMeeting
     ? BUCKET.OPEN
     : wantedCallView;
   // Uttar Pradesh: the tracker, or — for somebody who cannot open it — the
@@ -599,6 +608,11 @@ export default function App() {
   useEffect(() => {
     if (!session) { setPmMe(undefined); return; }
     loadPmMe().then((m) => setPmMe(m ?? null)).catch(() => setPmMe(null));
+  }, [session]);
+
+  useEffect(() => {
+    if (!session) { setCalMe(undefined); return; }
+    loadCalMe().then((m) => setCalMe(m ?? null)).catch(() => setCalMe(null));
   }, [session]);
 
   useEffect(() => {
@@ -729,20 +743,22 @@ export default function App() {
     ...scoped.filter((s) => CARE_IDS.includes(s.id) && !available.some((a) => a.id === s.id)).map((s) => ({ id: s.id, short: s.short, name: s.name, rows: 0 })),
     ...(hasMt ? [MEDTRONIC] : []),
     ...(hasPm ? [PM_PROJECT] : []),
+    ...(calMe ? [CAL_PROJECT] : []),
     // Ticked as a BEMMP module in SW Admin (KPI 0279; the user, 11 Nov), and a tracker role. A Quotation maker (0060) is
     // given in SW Admin → BEMMP → Quotation makers, which is the tick itself (the user, 16 Nov: "not showing in e1427").
     // A Quotation maker has only the quotation creator, kept to test accounts while it is rebuilt (19 Nov).
     ...(qtMe && (profile?.scope?.includes('qt') || profile?.role === 'admin' || qtMe.role === 'maker') ? [QT_PROJECT] : []),
-  ], [available, scoped, hasMt, hasPm, qtMe, profile]);
+  ], [available, scoped, hasMt, hasPm, calMe, qtMe, profile]);
   const decided = !isConfigured() || (ready && session !== undefined
-    && (!session || (profileDone && mtMe !== undefined && pmMe !== undefined && qtMe !== undefined)));
+    && (!session || (profileDone && mtMe !== undefined && pmMe !== undefined && calMe !== undefined && qtMe !== undefined)));
   const project = !decided ? null
     : projects.some((x) => x.id === picked) ? picked
       : projects.length === 1 ? projects[0].id : null;
   const inMt = project === MEDTRONIC.id;
   const inPm = project === PM_PROJECT.id;
   const inQt = project === QT_PROJECT.id;
-  const contractOpen = Boolean(project) && !inMt && !inPm && !inQt;
+  const inCal = project === CAL_PROJECT.id;
+  const contractOpen = Boolean(project) && !inMt && !inPm && !inQt && !inCal;
   /** A Care contract in scope but with no file yet: opens its own upload page, never another contract. */
   const emptyCare = contractOpen && ready && CARE_IDS.includes(picked) && !available.some((a) => a.id === picked);
 
@@ -750,7 +766,7 @@ export default function App() {
   const pickProject = useCallback((id) => {
     setPicked(id);
     try { localStorage.setItem(PROJECT_KEY, id); } catch { /* forgets on reload, nothing more */ }
-    if (id !== MEDTRONIC.id && id !== PM_PROJECT.id && id !== QT_PROJECT.id) setStateId(id);
+    if (id !== MEDTRONIC.id && id !== PM_PROJECT.id && id !== QT_PROJECT.id && id !== CAL_PROJECT.id) setStateId(id);
   }, []);
   const toProjects = useCallback(() => {
     setPicked(null);
@@ -901,10 +917,6 @@ export default function App() {
   const onRefreshed = useCallback(() => setDataVersion(String(Date.now())), []);
 
   const referenceDay = ds ? ds.meta.dateRange.maxDay : 0;
-
-  useEffect(() => {
-    if (ds) document.title = `BEMMP Dashboard — ${ds.meta.name}`;
-  }, [ds]);
 
   /*
    * The account's area scope, resolved against this export's dictionaries.
@@ -1129,7 +1141,7 @@ export default function App() {
   }, [series, metric, ds, referenceDay]);
 
   const bucketRows = useMemo(
-    () => (idx && callView !== TRACKER
+    () => (idx && callView !== TRACKER && callView !== CLOSED
       ? (care ? [...rowsInBucket(ds, idx, BUCKET.OPEN), ...rowsInBucket(ds, idx, BUCKET.PARKED)] : rowsInBucket(ds, idx, callView))
       : []),
     [ds, idx, callView, care],
@@ -1483,6 +1495,25 @@ export default function App() {
     );
   }
 
+  if (inCal) {
+    return (
+      <CalibrationApp
+        me={calMe}
+        profile={profile}
+        narrow={narrow}
+        onSignOut={signOutToPortal}
+        switcher={(
+          <ProjectSwitcher
+            projects={projects}
+            active={CAL_PROJECT.id}
+            onChange={pickProject}
+            onHome={projects.length > 1 ? toProjects : undefined}
+          />
+        )}
+      />
+    );
+  }
+
   if (inPm) {
     return (
       <PmApp
@@ -1545,12 +1576,11 @@ export default function App() {
                   this app's /bemmp base. */}
               {emptyCare && <button type="button" className="project-home-back" onClick={toProjects} aria-label="Back to projects">‹</button>}
               <a className="brand-home" href="/" aria-label="All Cyrix modules" title="All Cyrix modules">
-                <Logo height={36} />
+                <CyraMark />
               </a>
               <div className="brand-divider" aria-hidden="true" />
               <div className="brand-text">
                 <h1>BEMMP Service Dashboard</h1>
-                <Tagline />
               </div>
             </div>
             {/* This screen has no rail to put them in — there is no dataset
@@ -1558,18 +1588,9 @@ export default function App() {
                 in the masthead here and move into the rail on the screen
                 that has one. */}
             <div className="masthead-right">
-              {profile && (
-                <span className="who" title={`Signed in as ${profile.code}`}>
-                  <span className="who-name">{firstName(profile)}</span>
-                  <Avatar name={profile.full_name} src={profile.avatar} />
-                </span>
-              )}
-              <div className="toggle-group">
-                <ThemeToggle />
-              </div>
-              {profile && (
-                <button type="button" className="sign-out" onClick={signOutToPortal} title="Sign out"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M15 17l5-5-5-5" /><path d="M20 12H9" /><path d="M12 20H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h6" /></svg><span>Sign out</span></button>
-              )}
+              <KitAccount profile={profile} onSignOut={signOutToPortal}>
+                <ThemeToggle className="icon-toggle" labelClassName="kit-hide" />
+              </KitAccount>
             </div>
           </header>
           {/* Only this account's contracts: offering a Kerala coordinator the
@@ -1606,12 +1627,11 @@ export default function App() {
         <header className="masthead">
           <div className="brand">
             <a className="brand-home" href="/" aria-label="All Cyrix modules" title="All Cyrix modules">
-              <Logo height={36} />
+              <CyraMark />
             </a>
             <div className="brand-divider" aria-hidden="true" />
             <div className="brand-text">
               <h1>BEMMP Service Dashboard</h1>
-              <Tagline />
               <div className="sub">
                 <span className="live-dot" aria-hidden="true" />
                 {meta.name} · {meta.rows.toLocaleString()} tickets ·{' '}
@@ -1631,33 +1651,14 @@ export default function App() {
             )}
             <div className="toggle-group">
               <RefreshButton onRefreshed={onRefreshed} />
-              {/* On a desktop, loading data, the theme and signing out live
-                  in the rail. What stays here belongs to the figures on
-                  screen — which contract, and how fresh — not the session. */}
             </div>
-            {/* On a phone the rail is a strip along the bottom carrying the
-                sections, so the account controls come back up here — which
-                is where Spare keeps them at this width too. Icons only:
-                their labels are hidden below 860px, and four labelled pills
-                would be wider than the phone.
-
-                The face and the name belong to this group rather than
-                sitting above it. On a desktop the rail already carries
-                both, pinned to its foot, so a second copy in the masthead
-                was the same person shown twice on one screen — and the
-                two are far enough apart that it reads as two accounts
-                before it reads as one. Below 861px .sidenav-foot is
-                display:none and this is the only copy, which is exactly
-                the condition `narrow` already describes. */}
-            {narrow && (
-              <>
-                {profile && (
-                  <span className="who" title={`Signed in as ${profile.code}`}>
-                    <span className="who-name">{firstName(profile)}</span>
-                    <Avatar name={profile.full_name} src={profile.avatar} />
-                  </span>
-                )}
-                <ThemeToggle />
+            {/* Go to… (Ctrl+K), the theme and the profile card: the same
+                top bar as every other module (cyrix-nav-kit, 5 Dec). On a
+                phone the Data button joins them, since the rail's foot is
+                not on screen there. */}
+            <KitAccount profile={profile} onSignOut={signOutToPortal}>
+              <ThemeToggle className="icon-toggle" labelClassName="kit-hide" />
+              {narrow && (
                 <button
                   type="button"
                   className="icon-toggle"
@@ -1667,19 +1668,8 @@ export default function App() {
                 >
                   <DataIcon />
                 </button>
-                {profile && (
-                  <button
-                    type="button"
-                    className="icon-toggle"
-                    onClick={signOutToPortal}
-                    title={`Signed in as ${profile.code} — sign out`}
-                    aria-label="Sign out"
-                  >
-                    <SignOutIcon />
-                  </button>
-                )}
-              </>
-            )}
+              )}
+            </KitAccount>
           </div>
         </header>
 
@@ -1733,7 +1723,7 @@ export default function App() {
             contractTypes={contractTypes}
             ticketStatuses={care ? statusChoices : null}
             slotRef={care ? setBarSlot : null}
-            slotTall={activeTab === 'performance' || (activeTab === 'calls' && callView !== TRACKER)}
+            slotTall={activeTab === 'performance' || (activeTab === 'calls' && callView !== TRACKER && callView !== CLOSED)}
           />
         )}
 
@@ -1915,11 +1905,24 @@ export default function App() {
                     Ticket tracker
                   </button>
                 )}
+                {showMeeting && (
+                  <button
+                    type="button" role="tab"
+                    aria-selected={callView === CLOSED}
+                    onClick={() => setCallView(CLOSED)}
+                  >
+                    Closed
+                  </button>
+                )}
               </div>
             </div>
             )}
 
-            {callView === TRACKER ? (
+            {callView === CLOSED ? (
+              <Boundary name="Closed calls" resetKey={`${stateId}-closed`}>
+                <ClosedCalls key={`closed-${stateId}`} state={stateId} ds={ds} onSelectRow={setDrawerRow} />
+              </Boundary>
+            ) : callView === TRACKER ? (
               /*
                * The whole open backlog, not the selected month.
                *

@@ -1513,6 +1513,9 @@ export async function fillYellow(file, Y0, v) {
     // "GST @ 18%", "GST@18%", "Tax 18 %", "Tax (18%)" (the CT template's heading, 25 Nov).
     .replace(new RegExp(`(\\b(?:[ics]?gst|tax)\\s*[@:-]?\\s*\\(?\\s*)${was}(\\s*%)`, 'gi'), `$1${now}$2`));
   const value = (key) => v.f?.[key];
+  // Figures taken off this quotation (the user, 1 Dec: "for some they dont need grand total so user can delete that
+  // field"): 'total', 'tax', 'with' (grand total) or 'words'. Their totals rows and lines go.
+  const hide = new Set(v.hide ?? []);
   for (const name of partNames(zip)) {
     const doc = parse(await zip.file(name).async('string'));
     // Terms in sections first, while the yellow still marks where they start (only plain text is touched).
@@ -1605,6 +1608,7 @@ export async function fillYellow(file, Y0, v) {
           : /total|value|amount/i.test(label) ? (taxSeen || under === 'with' ? 'with' : 'total') : null;
         if (!kind) continue;
         if (kind === 'tax') taxSeen = true;
+        if (hide.has(kind)) { pt.t.removeChild(tr); continue; }
         // A price by year: under each year its own figure, under the total column the whole; written even where the
         // template left the cell empty (the Cathlab template's GST 18% and Total Contract Value rows).
         if (pr.years) {
@@ -1731,6 +1735,7 @@ export async function fillYellow(file, Y0, v) {
       else if (kind === 'num') text = writeNum(g.text, val);
       else if (kind === 'date') { const t = g.text.trim(); const ld = leadOf(t); text = ld + dateLike(t.slice(ld.length).trim(), val); }
       else if (kind === 'period') { const t = norm(g.text); const ld = leadOf(t); const m = PERIOD.exec(t.slice(ld.length)); text = `${ld}${dateLike(m[1], val?.from)} ${m[2]} ${dateLike(m[3], val?.upto)}`; }
+      else if (kind === 'words' && hide.has('words')) { jobs.push({ g, text: '', drop: true }); continue; }
       else if (kind === 'words') text = wordsLike(g.text, tot.with);
       else if (f.role === 'toline') {
         // The customer again at the signing (Nahas): To's line, in capitals where the template wrote it so.
@@ -1740,6 +1745,7 @@ export async function fillYellow(file, Y0, v) {
         const s0 = g.text.trim();
         text = /[A-Z]/.test(s0) && s0 === s0.toUpperCase() ? one.toUpperCase() : one;
       }
+      else if (f.worked && hide.has(f.worked)) { jobs.push({ g, text: '', drop: true }); continue; }
       else if (f.worked) text = moneyLike(g.text.trim(), tot[f.worked]);
       else if (REF_LEAD.test(g.text) && !REF_LEAD.test(String(val ?? ''))) text = REF_LEAD.exec(g.text.trim())[0] + String(val ?? '');
       else text = String(val ?? '');
@@ -1748,6 +1754,14 @@ export async function fillYellow(file, Y0, v) {
     const holds = [];
     for (const j of jobs) holds.push(await holdPlace(L, j.g).catch(() => null));
     jobs.forEach((j) => setGroup(j.g, j.text));
+    // A figure taken off: its line goes, or its table row when nothing but a label is left there.
+    for (const j of jobs) {
+      if (!j.drop) continue;
+      const p = j.g.runs[0] && up(j.g.runs[0], 'w:p'); if (!p?.parentNode) continue;
+      const tr = up(p, 'w:tr');
+      if (tr?.parentNode && !/\d/.test(textOf(tr)) && textOf(tr).trim().length < 60) tr.parentNode.removeChild(tr);
+      else if (!textOf(p).trim() && !(p.parentNode.nodeName === 'w:tc' && kids(p.parentNode, 'w:p').length === 1)) p.parentNode.removeChild(p);
+    }
     for (const h of holds) if (h) await rebuildPlace(L, doc, h).catch(() => {});
     if (name === 'word/document.xml' && Array.isArray(v.terms)) fillTerms(doc, v.terms, v.termsOrig);
     // The yellow and Word's comments taken away.

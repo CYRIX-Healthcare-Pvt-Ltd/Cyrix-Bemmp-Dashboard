@@ -371,7 +371,7 @@ export default function AssistantPanel({ ds, referenceDay, profile, onClose }) {
             {/* A mark rather than a stock chat bubble. Two arcs, like a signal
                 being read — and it takes the page's own blue, so Cyra belongs to
                 the dashboard rather than sitting on top of it. */}
-            <span className="cyra-mark" aria-hidden="true">
+            <span className="cyra-face" aria-hidden="true">
               <svg viewBox="0 0 28 28" width="22" height="22" fill="none" stroke="currentColor"
                    strokeWidth="2" strokeLinecap="round">
                 <path d="M19.5 8.2a7.5 7.5 0 1 0 0 11.6" />

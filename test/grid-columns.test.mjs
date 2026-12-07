@@ -38,7 +38,7 @@ const LISTS = {
 
 /** The body of one data row: from the row element to the log cell that ends it. */
 function bodyRow() {
-  const start = SOURCE.indexOf('<tr key={r.ticket}>');
+  const start = SOURCE.indexOf('<tr key={r.ticket} ref={measureRow(r.ticket)}>');
   const end = SOURCE.indexOf('className="log-cell"', start);
   assert.ok(start > 0 && end > start, 'could not find the body row in the source');
   return SOURCE.slice(start, end);

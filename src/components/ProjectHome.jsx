@@ -1,55 +1,34 @@
-import Logo, { Tagline } from './Logo.jsx';
 import ThemeToggle from './ThemeToggle.jsx';
-import Avatar from './Avatar.jsx';
-import { firstName } from '../data/supabase.js';
+import { CyraMark } from './CyraMark.jsx';
+import KitAccount from './KitAccount.jsx';
 import ProjectIcon, { hasProjectIcon } from './ProjectIcon.jsx';
-
-const SignOutIcon = () => (
-  <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="2"
-       strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <path d="M15 17l5-5-5-5" /><path d="M20 12H9" /><path d="M12 20H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h6" />
-  </svg>
-);
 
 /**
  * The masthead for the screens that are not a contract's dashboard — the
  * project grid and Medtronic. Same brand block and the same account controls,
  * so moving between projects never changes the frame around them.
  */
-export function ProjectMasthead({ profile, narrow, sub, right, extra, onSignOut, withAccount }) {
+export function ProjectMasthead({ profile, narrow, sub, right, extra, onSignOut }) {
   return (
     <>
     <header className="masthead">
       <div className="brand">
         <a className="brand-home" href="/" aria-label="All Cyrix modules" title="All Cyrix modules">
-          <Logo height={36} />
+          <CyraMark />
         </a>
         <div className="brand-divider" aria-hidden="true" />
         <div className="brand-text">
           <h1>BEMMP Service Dashboard</h1>
-          <Tagline />
           {sub && <div className="sub"><span className="live-dot" aria-hidden="true" />{sub}</div>}
         </div>
       </div>
       <div className="masthead-right">
         {!narrow && right}
-        {(narrow || withAccount) && (
-          <>
-            {profile && (
-              <span className="who" title={`Signed in as ${profile.code}`}>
-                <span className="who-name">{firstName(profile)}</span>
-                <Avatar name={profile.full_name} src={profile.avatar} />
-              </span>
-            )}
-            <ThemeToggle />
-            {extra}
-            {profile && (
-              withAccount && !narrow
-                ? <button type="button" className="sign-out" onClick={onSignOut} title="Sign out"><SignOutIcon /><span>Sign out</span></button>
-                : <button type="button" className="icon-toggle" onClick={onSignOut} title={`Signed in as ${profile.code} — sign out`} aria-label="Sign out"><SignOutIcon /></button>
-            )}
-          </>
-        )}
+        {/* Go to… (Ctrl+K), the theme and the profile card, as in every module (5 Dec). */}
+        <KitAccount profile={profile} onSignOut={onSignOut}>
+          <ThemeToggle className="icon-toggle" labelClassName="kit-hide" />
+          {narrow && extra}
+        </KitAccount>
       </div>
     </header>
     {narrow && right && <div className="project-row">{right}</div>}
@@ -57,7 +36,7 @@ export function ProjectMasthead({ profile, narrow, sub, right, extra, onSignOut,
   );
 }
 
-const TINT = { kl: '#0d9488', ap: '#2563eb', up: '#d97706', mt: '#7c3aed', pm: '#059669', qt: '#dc2626', care360: '#0891b2', c360: '#0891b2', pvt: '#9333ea' };
+const TINT = { kl: '#0d9488', ap: '#2563eb', up: '#d97706', mt: '#7c3aed', pm: '#059669', cal: '#ea580c', qt: '#dc2626', care360: '#0891b2', c360: '#0891b2', pvt: '#9333ea' };
 
 /**
  * BEMMP's own home: one tile per project assigned, the way the portal shows
@@ -68,7 +47,7 @@ const TINT = { kl: '#0d9488', ap: '#2563eb', up: '#d97706', mt: '#7c3aed', pm: '
 export default function ProjectHome({ projects, onPick, profile, narrow, onSignOut, title = 'Projects', onBack }) {
   return (
     <div className="app">
-      <ProjectMasthead profile={profile} narrow={narrow} onSignOut={onSignOut} withAccount />
+      <ProjectMasthead profile={profile} narrow={narrow} onSignOut={onSignOut} />
       <main className="project-home">
         {/* The way back to the portal, as the side bar has it inside a project (the user, 31 Oct). */}
         <div className="project-home-head">

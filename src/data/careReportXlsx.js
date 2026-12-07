@@ -47,11 +47,16 @@ function c(ref, value, style) {
  * One workbook for the From – To chosen (the user, 27 Nov): State wise, Customer wise, FTFR contract wise and
  * Ticket wise. `summaries` are [{ report, by }] from careReport(); A is the To month's label, B the From month's.
  */
-export async function careReportXlsx({ summaries, A, B, ftfr, upC = null, monthWise = null, tickets, ds, cmp = true, splits = [], status = null }) {
-  const sheets = summaries.map(({ report, by }) => ({
+export async function careReportXlsx({ summaries, A, B, ftfr, upC = null, monthWise = null, consolidated = null, tickets, ds, cmp = true, splits = [], status = null }) {
+  // Month wise's Consolidated first: State wise and Customer wise over the whole From – To (the user, 1 Dec).
+  const sheets = (consolidated ?? []).map((c) => ({
+    name: c.by === 'facility' ? 'Consolidated Customer' : 'Consolidated State',
+    xml: summarySheet({ report: c.report, A: c.label, B: '', by: c.by, cmp: false, splits: c.splits ?? [] }),
+  }));
+  sheets.push(...summaries.map(({ report, by }) => ({
     name: by === 'facility' ? 'Customer Wise' : 'State Wise',
     xml: summarySheet({ report, A, B, by, cmp, splits }),
-  }));
+  })));
   if (ftfr) sheets.push({ name: upC ? 'FTFR Uptime Contract Wise' : 'FTFR Contract Wise', xml: ftfrSheet(ftfr, upC) });
   for (const { by, mw } of monthWise ?? []) {
     if (mw) sheets.push({ name: { facility: 'Month Wise Customer', contract: 'Month Wise Contract', engineer: 'Month Wise Engineer' }[by] ?? 'Month Wise State', xml: monthSheet(mw, by) });
@@ -62,7 +67,7 @@ export async function careReportXlsx({ summaries, A, B, ftfr, upC = null, monthW
 
 function summarySheet({ report, A, B, by, cmp, splits = [] }) {
   const facility = by === 'facility';
-  const lead = facility ? [['Facility', 'name', 'text'], ['State', 'state', 'text']] : [['State', 'name', 'text']];
+  const lead = facility ? [['State', 'state', 'text'], ['Facility', 'name', 'text']] : [['State', 'name', 'text']];
   const counts = [[`Total Calls
 ${A}`, 'calls'], [`Completed
 ${A}`, 'completed'], [`Pending
@@ -115,7 +120,7 @@ ${B}` });
     text: total ? S.tText : S.text, int: total ? S.tInt : S.int, days: total ? S.tDays : S.days,
     pct: total ? S.tPct : S.pct, ftfr: total ? S.tFtfr : S.ftfr,
   })[col.kind];
-  const lines = [...report.lines, { ...report.total, state: '' }];
+  const lines = [...report.lines, facility ? { ...report.total, state: report.total.name, name: '' } : { ...report.total, state: '' }];
   const body = lines.map((line, k) => {
     const n = k + 3; const total = k === lines.length - 1;
     return `<row r="${n}" ht="18" customHeight="1">${cols.map((col, i) => c(`${colName(i)}${n}`, value(line, col), style(col, total))).join('')}</row>`;
@@ -201,7 +206,7 @@ function ftfrSheet(ftfr, upC = null) {
  */
 function monthSheet(mw, by) {
   const facility = by === 'facility';
-  const lead = facility ? ['Customer', 'State'] : [{ contract: 'Contract', engineer: 'Engineer' }[by] ?? 'State'];
+  const lead = facility ? ['State', 'Customer'] : [{ contract: 'Contract', engineer: 'Engineer' }[by] ?? 'State'];
   const measures = MONTH_MEASURES.filter((m) => m.key !== 'uptimeA' || mw.hasUptime);
   const n = mw.months.length;
   const r1 = []; const r2 = []; const merges = [];
@@ -229,15 +234,16 @@ function monthSheet(mw, by) {
   const rows = [...mw.lines.map((l) => ({ name: l.name, state: l.state, by: l.by })), { name: 'Grand Total', state: '', by: mw.total, total: true }];
   const body = rows.map((row, k) => {
     const r = k + 3;
-    const cells = [c(`A${r}`, row.name, row.total ? S.tText : S.text)];
-    if (facility) cells.push(c(`B${r}`, row.state, row.total ? S.tText : S.text));
+    const cells = facility
+      ? [c(`A${r}`, row.total ? row.name : row.state, S[row.total ? 'tText' : 'text']), c(`B${r}`, row.total ? '' : row.name, S[row.total ? 'tText' : 'text'])]
+      : [c(`A${r}`, row.name, row.total ? S.tText : S.text)];
     measures.forEach((m, g) => mw.months.forEach((mo, j) => {
-      cells.push(c(`${colName(lead.length + g * n + j)}${r}`, val(row.by[mo.key], m), sty(m, row.total)));
+      cells.push(c(`${colName(lead.length + g * n + j)}${r}`, val(row.by[mo.key], m), sty(m, row.total || mo.total)));
     }));
     return `<row r="${r}" ht="18" customHeight="1">${cells.join('')}</row>`;
   }).join('');
   const nameWidth = Math.min(48, Math.max(10, ...rows.map((row) => String(row.name).length)) + 3);
-  const widths = `<col min="1" max="1" width="${nameWidth}" customWidth="1"/>${facility ? '<col min="2" max="2" width="16" customWidth="1"/>' : ''}`
+  const widths = (facility ? `<col min="1" max="1" width="16" customWidth="1"/><col min="2" max="2" width="${nameWidth}" customWidth="1"/>` : `<col min="1" max="1" width="${nameWidth}" customWidth="1"/>`)
     + `<col min="${lead.length + 1}" max="${lead.length + measures.length * n}" width="10" customWidth="1"/>`;
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">

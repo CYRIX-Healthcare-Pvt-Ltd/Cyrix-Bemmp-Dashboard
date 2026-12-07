@@ -310,7 +310,8 @@ th {
 /* The brand block is the only flexible part: it shrinks so the controls on the
    right stay on the same row down to roughly 1150px, instead of wrapping the
    header into two stacked bands. */
-.brand { display: flex; align-items: center; gap: 14px; flex: 1 1 auto; min-width: 0; }
+.brand { display: flex; align-items: center; gap: 14px; flex: 1 1 0; min-width: 0; }
+/* Basis 0, not auto: a long line under the title (Care 360's date range, 5 Dec) shrinks with an ellipsis instead of pushing the controls onto a second row. */
 .logo { display: block; color: var(--text-primary); flex: none; }
 /* The mark is the way back to the portal's tiles. Inherit the colour, or
    the anchor's default blue reaches the SVG through currentColor. */
@@ -1378,7 +1379,7 @@ tbody tr[aria-selected='true'] td:first-child { box-shadow: inset 3px 0 0 var(--
 /* Cyra's mark and name, together — a face for the thing you are talking to
    rather than a label saying "Assistant". */
 .assistant-id { display: flex; align-items: center; gap: 11px; min-width: 0; }
-.cyra-mark {
+.cyra-face {
   display: grid; place-items: center; flex: none;
   width: 36px; height: 36px; border-radius: 50%;
   color: var(--series-1);
@@ -3583,6 +3584,8 @@ tr:hover .row-form, .row-form:focus-visible { opacity: 1; }
 }
 /* Care 360 (the user, 28 Nov): what the team types is shown in full — no three-line stop, no ceiling on the width. */
 .meeting-table.is-care td.entry .grid-cell { display: block; -webkit-line-clamp: unset; line-clamp: none; overflow: visible; }
+/* And wrapped in full: no two-line stop either; each row as tall as its text (the user, 1 Dec). */
+
 .meeting-table.is-care th.entry, .meeting-table.is-care td.entry { max-width: none; }
 /* An editor is not clamped — you have to see all of what you are
    changing, and it is one cell rather than nine hundred. */
@@ -3825,6 +3828,9 @@ body.is-resizing * { cursor: col-resize !important; }
  */
 .meeting-table tbody td { vertical-align: middle; }
 .meeting-table tbody tr { height: 52px; }
+/* Care 360 wraps in full, each row as tall as its text; rows are measured (the user, 1 Dec). */
+.meeting-table.is-care tbody tr { height: auto; min-height: 52px; }
+.meeting-table.is-care td.entry .grid-cell-text { display: block; -webkit-line-clamp: unset; line-clamp: none; overflow: visible; max-height: none; }
 .meeting-table tbody td.entry { padding-top: 3px; padding-bottom: 3px; }
 
 /* Long values in the read-only columns cannot set the height either. */
@@ -3998,6 +4004,7 @@ body.is-resizing * { cursor: col-resize !important; }
 .tone-teal { --tone: var(--series-3); }
 .tone-gold { --tone: #b0861a; }
 .tone-slate { --tone: var(--text-secondary); }
+.tone-pink { --tone: #db2777; }
 
 /* The open editor says the same thing. Options are reset to plain text
    first, because they inherit the select's tint and a red dash would read
@@ -4014,6 +4021,7 @@ select.cell.tone-blue, select.cell option.tone-blue { color: var(--series-1); }
 select.cell.tone-teal, select.cell option.tone-teal { color: var(--series-3); }
 select.cell.tone-gold, select.cell option.tone-gold { color: #b0861a; }
 select.cell.tone-slate, select.cell option.tone-slate { color: var(--text-secondary); }
+select.cell.tone-pink, select.cell option.tone-pink { color: #db2777; }
 
 /*
  * Column rules.
@@ -4213,6 +4221,14 @@ select.cell.tone-slate, select.cell option.tone-slate { color: var(--text-second
 .care-single th.num, .care-single td.num { text-align: center; }
 .care-single th:first-child { width: 20%; min-width: 160px; }
 .care-single td:first-child { white-space: normal; }
+/* Headings centred both ways (the user, 1 Dec: "justify centre"). */
+.care-grid.care-single thead th { vertical-align: middle; }
+.care-grid.care-single thead th.num { text-align: center !important; }
+/* State then Facility (the user, 1 Dec): the facility gets the room and wraps. */
+.care-single.care-cust { min-width: 1180px; }
+.care-single.care-cust th:first-child { width: 11%; min-width: 100px; }
+.care-single.care-cust th:nth-child(2) { width: 24%; }
+.care-single.care-cust td:nth-child(2) { white-space: normal; }
 
 /* Care 360 summary cards: compact, at the right of the sub-tab row (or the top of the page). */
 .drill-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
@@ -4373,6 +4389,7 @@ button.drill-stat:disabled { cursor: default; opacity: .55; }
 .care-mw-measure { overflow-x: auto; max-width: 100%; }
 .care-mw-measure button { white-space: nowrap; }
 .care-mw td:first-child { white-space: normal; min-width: 140px; }
+.care-mw .care-mw-total { border-left: 2px solid var(--control-border); }
 
 /* The period under the pointer on the Call volume bars (the user, 28 Nov). */
 .bar-hover { fill: color-mix(in srgb, var(--text-primary) 6%, transparent); }
@@ -4387,7 +4404,9 @@ button.drill-stat:disabled { cursor: default; opacity: .55; }
 .multi-pick-btn.has-value { color: var(--text-primary); font-weight: 600; border-color: color-mix(in srgb, var(--series-1) 45%, var(--baseline)); }
 .multi-pick-btn .chev { flex: none; transition: transform 0.15s; }
 .multi-pick-btn .chev.up { transform: rotate(180deg); }
-.multi-pick-list { margin-top: 6px; padding: 8px; border-radius: 14px; border: 1px solid var(--gridline); background: var(--surface); }
+/* The list opens over what is below, in its own column, not across the row (the user, 1 Dec: "why clicking on this extending"). */
+.multi-pick { position: relative; }
+.multi-pick-list { position: absolute; left: 0; right: 0; top: 100%; z-index: 40; margin-top: 6px; padding: 8px; border-radius: 14px; border: 1px solid var(--gridline); background: var(--surface); box-shadow: 0 12px 32px -12px rgba(0, 0, 0, 0.35); }
 .multi-pick-find { width: 100%; margin-bottom: 6px; padding: 7px 12px; border-radius: 999px; border: 1px solid var(--baseline); background: var(--surface); color: var(--text-primary); font: inherit; font-size: 13.5px; }
 .multi-pick-options { max-height: 240px; overflow-y: auto; display: flex; flex-direction: column; }
 .multi-pick-option { display: flex; align-items: center; gap: 10px; padding: 7px 6px; border-radius: 8px; font-size: 14px; color: var(--text-primary); cursor: pointer; text-transform: none; letter-spacing: normal; font-weight: 400; }
@@ -4395,9 +4414,9 @@ button.drill-stat:disabled { cursor: default; opacity: .55; }
 .multi-pick-option input { width: 16px; height: 16px; flex: none; accent-color: var(--series-1); }
 .multi-pick-clear { margin-top: 6px; font-size: 13px; }
 
-/* Filters: two a row, an opened list takes the row (the user, 28 Nov). */
+/* Filters: two a row. */
 .filter-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 10px; }
-.filter-grid .multi-pick.is-open { grid-column: 1 / -1; }
+.filter-grid .multi-pick.is-open { z-index: 41; }
 .multi-pick-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; }
 .multi-pick-head label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .multi-pick-btn { padding: 8px 12px; font-size: 13.5px; }
@@ -4422,3 +4441,96 @@ button.drill-stat:disabled { cursor: default; opacity: .55; }
 .addf-row { display: flex; align-items: center; gap: 2px; padding: 3px 4px; font-size: 13.5px; color: var(--text-primary); }
 .addf-row span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .addf-done { margin-top: 4px; padding: 9px 14px; border-radius: 999px; border: 0; background: var(--text-primary); color: var(--surface); font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer; }
+
+/* Care 360 tracker: the Revive Lab ticket and its summary (the user, 1 Dec; 0100). */
+.rl-cell { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; max-width: 100%; padding: 2px 0; }
+.rl-link { border: 1px solid color-mix(in srgb, var(--series-1) 45%, var(--baseline)); background: color-mix(in srgb, var(--series-1) 8%, transparent); color: var(--series-1); font: inherit; font-size: 13px; font-weight: 600; padding: 3px 10px; border-radius: 999px; cursor: pointer; white-space: nowrap; }
+.rl-link:hover { background: color-mix(in srgb, var(--series-1) 16%, transparent); }
+.rl-edit { display: inline-grid; place-items: center; width: 24px; height: 24px; border: 0; border-radius: 50%; background: none; color: var(--text-secondary); cursor: pointer; }
+.rl-edit:hover { background: var(--hover-wash); color: var(--text-primary); }
+.rl-pop { max-width: 560px; }
+.rl-pop .modal-body { overflow-x: hidden; }
+/* Wide on a desktop (the user, 1 Dec): the facts at the left, the history beside them. */
+@media (min-width: 900px) {
+  .rl-pop { max-width: min(1100px, 94vw); width: 100%; max-height: 94vh; }
+  .rl-pop-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 28px; align-items: start; }
+  .rl-pop-facts { margin-bottom: 0; }
+  .rl-pop-side { border-left: 1px solid var(--gridline); padding-left: 24px; }
+}
+.rl-pop-title { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.rl-pop-title h2 { margin: 0; }
+.rl-pop-badge { font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 999px; color: var(--c); background: color-mix(in srgb, var(--c) 13%, transparent); border: 1px solid color-mix(in srgb, var(--c) 40%, transparent); }
+.rl-pop-sub { margin: 0 0 14px; }
+.rl-pop-err { color: var(--status-critical); font-size: 13px; font-weight: 600; }
+.rl-pop-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; font-size: 13.5px; margin-bottom: 16px; }
+.rl-pop-facts span { display: block; font-size: 12px; color: var(--text-secondary); }
+.rl-pop-h { font-size: 13px; color: var(--text-secondary); font-weight: 600; margin: 0 0 6px; }
+.rl-pop-tl { list-style: none; margin: 0; padding: 0; }
+.rl-pop-tl li { position: relative; display: grid; grid-template-columns: 12px minmax(0, 1fr) auto; gap: 10px; padding: 8px 0; border-top: 1px solid var(--gridline); font-size: 13.5px; }
+.rl-pop-tl li > i { position: relative; z-index: 1; width: 10px; height: 10px; border-radius: 50%; margin: 5px 0 0 1px; background: var(--c); }
+.rl-pop-tl li::before { content: ""; position: absolute; left: 5px; top: 18px; bottom: -9px; width: 2px; background: var(--gridline); }
+.rl-pop-tl li:last-child::before { display: none; }
+.rl-pop-tl li.now { border-top: 0; margin: 4px -8px 0; padding: 8px; border-radius: 8px; background: color-mix(in srgb, var(--c) 12%, transparent); }
+.rl-pop-tl li.now::before { left: 13px; }
+.rl-pop-tl li.now > i { box-shadow: 0 0 0 3px color-mix(in srgb, var(--c) 30%, transparent); }
+.rl-pop-tl li.now b, .rl-pop-tl li.now time { color: var(--c); }
+.rl-pop-now { font-size: 11px; font-weight: 600; color: #fff; background: var(--c); padding: 1px 6px; border-radius: 6px; margin-left: 6px; vertical-align: 1px; }
+.rl-pop-tl li + li.now { margin-top: 0; }
+.rl-pop-tl p { margin: 2px 0 0; color: var(--text-secondary); font-size: 12.5px; white-space: pre-line; }
+.rl-pop-tl time, .rl-pop-by { font-size: 12px; color: var(--text-secondary); white-space: nowrap; }
+@media (max-width: 640px) { .rl-pop-facts { grid-template-columns: minmax(0, 1fr); } .rl-pop-tl li { grid-template-columns: 12px minmax(0, 1fr); } .rl-pop-tl time { grid-column: 2; } }
+/* A text cell edits in a box as tall as its text (1 Dec). */
+textarea.cell.cell-text { resize: none; overflow: hidden; white-space: pre-wrap; line-height: 1.35; font: inherit; display: block; }
+
+/* Closed calls (3 Dec): view only, in the Ticket tracker's own design. */
+.closed-periods { display: inline-flex; border: 1px solid var(--border); border-radius: 999px; overflow: hidden; }
+.closed-periods button { height: 36px; padding: 0 14px; border: 0; background: transparent; color: var(--text-secondary); font: inherit; font-weight: 600; cursor: pointer; }
+.closed-periods button[aria-selected="true"] { background: var(--text-primary); color: var(--page); }
+.closed-dates { display: inline-flex; gap: 8px; font-size: 12px; color: var(--text-secondary); }
+.closed-dates input { height: 34px; border: 1px solid var(--border); border-radius: 8px; padding: 0 6px; background: var(--surface); color: var(--text-primary); font: inherit; }
+.meeting-table td.entry-text { white-space: normal; overflow-wrap: break-word; }
+
+.shared-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--status-good); margin-right: 6px; vertical-align: 1px; }
+.shared-who { color: var(--status-good); font-weight: 600; }
+
+/*
+ * The shared Cyrix frame (cyrix-nav-kit v3.2, 5 Dec 2026): CyraMark, Go to…,
+ * the profile card and the side-menu choice come from kit-frame.css, which
+ * takes its colours from --kf-* variables. These point them at this
+ * stylesheet's tokens, so both themes follow. .kf-switch is portalled to
+ * <body> and carries its own defaults, hence the second selector.
+ */
+:root, :root .kf-switch {
+  --kf-surface: var(--surface);
+  --kf-page: var(--page);
+  --kf-border: var(--border);
+  --kf-text: var(--text-primary);
+  --kf-text-2: var(--text-secondary);
+  --kf-muted: var(--text-muted);
+  --kf-wash: var(--hover-wash);
+  --kf-red: var(--brand-red);
+  --kf-shadow: var(--shadow-lg);
+}
+.kit-hide { display: none; }
+.brand-home .cyra-mark { color: var(--text-primary); }
+
+/* The side-menu choice opens upwards from the foot of the rail. */
+.sidenav-mode { position: relative; }
+.sidenav-mode .kf-menu { left: 0; bottom: calc(100% + 4px); }
+
+/*
+ * Expand on hover: the names float over the page at the panel's width while
+ * the pointer is on the rail, and the grid column stays at the rail's 60px —
+ * a column that resized under a passing mouse would shove every figure.
+ */
+@media (min-width: 861px) {
+  .sidenav.is-peek {
+    z-index: 25;
+    width: calc(var(--nav-full, 208px) + 16px);
+    margin: -8px 0 0 -8px; padding: 8px;
+    border-radius: var(--radius-md, 14px);
+    background: var(--surface);
+    box-shadow: var(--shadow-lg);
+  }
+}
+.kf-card.kf-card-fixed { position: fixed; z-index: 70; }

@@ -71,14 +71,25 @@ export default function CareReport({ ds, filters, assets, uptimeAssets = null, t
   const contractWise = by === 'contract';
   // Month wise (the user, 27 Nov): every month From → To, rows State or Customer, one measure at a time on screen.
   const monthWise = by === 'month';
-  const [mwRows, setMwRows] = useState('state');
+  const [mwRows, setMwRows] = useState('consolidated'); // opens on Consolidated, the first tab (the user, 1 Dec)
   const [mwMeasure, setMwMeasure] = useState('ftfrA');
-  const report = useMemo(
-    () => (month && !contractWise && !monthWise
+  // Consolidated (the user, 1 Dec: "consolidated before state ... i took apr to oct, so total consolidated not
+  // comparison"): the State wise table over the whole From – To as one period.
+  const consolidated = monthWise && mwRows === 'consolidated';
+  // Consolidated State wise or Customer wise (the user, 1 Dec: "in consolidated where is state and customer wise").
+  const [consBy, setConsBy] = useState('state');
+  const rowBy = consolidated ? consBy : by;
+  const report = useMemo(() => {
+    if (!month) return null;
+    if (consolidated) {
+      const lo = Math.min(month.from, against?.from ?? month.from);
+      const whole = { key: 'span', label: '', from: lo, to: month.to };
+      return withUptime(ds, filters, uptimeAssets, careReport(ds, filters, { month: whole, against: null, jobType, by: consBy, status: ticketStatus }), { month: whole, against: null, by: consBy });
+    }
+    return !contractWise && !monthWise
       ? withUptime(ds, filters, uptimeAssets, careReport(ds, filters, { month, against, jobType, by, status: ticketStatus }), { month, against, by })
-      : null),
-    [ds, filters, month, against, jobType, by, ticketStatus, uptimeAssets, monthWise],
-  );
+      : null;
+  }, [ds, filters, month, against, jobType, by, ticketStatus, uptimeAssets, monthWise, consolidated, consBy]);
   // FTFR by AMC / CAMC, month by month From → To, like their own FTFR sheet (the user, 26 Nov).
   const span = useMemo(() => {
     if (!month) return [];
@@ -96,16 +107,16 @@ export default function CareReport({ ds, filters, assets, uptimeAssets = null, t
     [ds, filters, uptimeAssets, span, contractWise],
   );
   const mw = useMemo(
-    () => (monthWise && span.length ? careMonthWise(ds, filters, uptimeAssets, span, { jobType, by: mwRows, contracts: assets }) : null),
-    [ds, filters, uptimeAssets, span, jobType, mwRows, monthWise, assets],
+    () => (monthWise && !consolidated && span.length ? careMonthWise(ds, filters, uptimeAssets, span, { jobType, by: mwRows, contracts: assets }) : null),
+    [ds, filters, uptimeAssets, span, jobType, mwRows, monthWise, consolidated, assets],
   );
   const measures = MONTH_MEASURES.filter((m) => m.key !== 'uptimeA' || mw?.hasUptime);
   const measure = measures.find((m) => m.key === mwMeasure) ?? measures[0];
   if (!month || (!contractWise && !monthWise && !report)) return <div className="panel"><p className="empty">No calls in this export.</p></div>;
 
   const A = month.label; const B = against?.label ?? '–';
-  const cmp = Boolean(against) && against.key !== month.key;
-  const first = by === 'facility' ? 'Facility' : 'State';
+  const cmp = !consolidated && Boolean(against) && against.key !== month.key;
+  const first = rowBy === 'facility' ? 'Facility' : 'State';
   const splits = report ? splitsOf(report) : [];
   const shown = pendOpen ? splits : [];
   const up = Boolean(report?.hasUptime);
@@ -121,9 +132,15 @@ export default function CareReport({ ds, filters, assets, uptimeAssets = null, t
   const download = async () => {
     // Month wise downloads its own sheets only; every other tab the workbook as before (the user, 27 Nov).
     if (monthWise) {
+      const whole = { key: 'span', label: '', from: Math.min(month.from, against?.from ?? month.from), to: month.to };
+      const cons = ['state', 'facility'].map((k) => {
+        const rep = withUptime(ds, filters, uptimeAssets, careReport(ds, filters, { month: whole, against: null, jobType, by: k, status: ticketStatus }), { month: whole, against: null, by: k });
+        return { by: k, report: rep, label: `${span[0]?.label ?? A} – ${span[span.length - 1]?.label ?? A}`, splits: splitsOf(rep) };
+      });
       saveBlob(
         await careReportXlsx({
           summaries: [], ftfr: null, tickets: null, ds, A, B,
+          consolidated: cons,
           monthWise: ['state', 'facility', ...(assets ? ['contract'] : []), 'engineer'].map((k) => ({ by: k, mw: careMonthWise(ds, filters, uptimeAssets, span, { jobType, by: k, contracts: assets }) })),
         }),
         `${ds.meta.name} Month wise ${span[0]?.label ?? A} to ${span[span.length - 1]?.label ?? A}.xlsx`,
@@ -191,14 +208,38 @@ export default function CareReport({ ds, filters, assets, uptimeAssets = null, t
         </div>
       </div>
 
-      {!contractWise && !monthWise && (
+      {monthWise && (consolidated || mw) && (
+        <div className="care-mw-controls">
+          <div className="segmented care-mw-rows" role="tablist" aria-label="Rows">
+            {[['consolidated', 'Consolidated'], ['state', 'State'], ['facility', 'Customer'], ...(assets ? [['contract', 'Contract']] : []), ['engineer', 'Engineer']].map(([id, label]) => (
+              <button key={id} type="button" role="tab" aria-selected={mwRows === id} onClick={() => setMwRows(id)}>{label}</button>
+            ))}
+          </div>
+          {consolidated && (
+            <div className="segmented care-mw-measure" role="tablist" aria-label="Consolidated rows">
+              {[['state', 'State wise'], ['facility', 'Customer wise']].map(([id, label]) => (
+                <button key={id} type="button" role="tab" aria-selected={consBy === id} onClick={() => setConsBy(id)}>{label}</button>
+              ))}
+            </div>
+          )}
+          {!consolidated && (
+            <div className="segmented care-mw-measure" role="tablist" aria-label="Measure">
+              {measures.map((m) => (
+                <button key={m.key} type="button" role="tab" aria-selected={measure.key === m.key} onClick={() => setMwMeasure(m.key)}>{m.short ?? m.label}</button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {((!contractWise && !monthWise) || (consolidated && report)) && (
       <div className="summary-scroll">
-        <table className={`summary-grid care-grid${cmp ? '' : ' care-single'}`}>
+        <table className={`summary-grid care-grid${cmp ? '' : ' care-single'}${rowBy === 'facility' ? ' care-cust' : ''}`}>
           {cmp ? (
           <thead>
             <tr>
+              {rowBy === 'facility' && <th rowSpan={2}>State</th>}
               <th rowSpan={2}>{first}</th>
-              {by === 'facility' && <th rowSpan={2}>State</th>}
               {/* The counts are the To month's, named over them as the TAT groups name theirs (the user, 26 Nov). */}
               <th colSpan={3 + shown.length} className="summary-type band-end">{A}</th>
               <th colSpan={cmp ? 3 : 1} className="summary-type">Response TAT</th>
@@ -233,8 +274,8 @@ export default function CareReport({ ds, filters, assets, uptimeAssets = null, t
             /* One month: one heading row, the month named once above the counts (the user, 26 Nov: "make it look good"). */
             <thead>
               <tr>
+                {rowBy === 'facility' && <th>State</th>}
                 <th>{first}</th>
-                {by === 'facility' && <th>State</th>}
                 <th className="num">Total calls</th>
                 <th className="num">Completed</th>
                 <th className={`num${shown.length ? '' : ' band-end'}`}>{pendHead}</th>
@@ -250,8 +291,8 @@ export default function CareReport({ ds, filters, assets, uptimeAssets = null, t
           <tbody>
             {report.lines.map((l) => (
               <tr key={l.name}>
+                {rowBy === 'facility' && <td>{l.state}</td>}
                 <td><strong>{l.name}</strong></td>
-                {by === 'facility' && <td>{l.state}</td>}
                 <td className="num">{l.calls.toLocaleString()}</td>
                 <td className="num">{l.completed.toLocaleString()}</td>
                 <td className={`num${shown.length ? '' : ' band-end'}`}>{l.pending.toLocaleString()}</td>
@@ -277,7 +318,7 @@ export default function CareReport({ ds, filters, assets, uptimeAssets = null, t
           <tfoot>
             <tr>
               <td><strong>Grand Total</strong></td>
-              {by === 'facility' && <td />}
+              {rowBy === 'facility' && <td />}
               <td className="num strong">{report.total.calls.toLocaleString()}</td>
               <td className="num strong">{report.total.completed.toLocaleString()}</td>
               <td className={`num strong${shown.length ? '' : ' band-end'}`}>{report.total.pending.toLocaleString()}</td>
@@ -303,35 +344,23 @@ export default function CareReport({ ds, filters, assets, uptimeAssets = null, t
       </div>
       )}
 
-      {monthWise && mw && (
+      {monthWise && !consolidated && mw && (
         <>
-          <div className="care-mw-controls">
-            <div className="segmented care-mw-rows" role="tablist" aria-label="Rows">
-              {[['state', 'State'], ['facility', 'Customer'], ...(assets ? [['contract', 'Contract']] : []), ['engineer', 'Engineer']].map(([id, label]) => (
-                <button key={id} type="button" role="tab" aria-selected={mwRows === id} onClick={() => setMwRows(id)}>{label}</button>
-              ))}
-            </div>
-            <div className="segmented care-mw-measure" role="tablist" aria-label="Measure">
-              {measures.map((m) => (
-                <button key={m.key} type="button" role="tab" aria-selected={measure.key === m.key} onClick={() => setMwMeasure(m.key)}>{m.short ?? m.label}</button>
-              ))}
-            </div>
-          </div>
           <div className="summary-scroll">
             <table className="summary-grid care-grid care-mw">
               <thead>
                 <tr>
-                  <th>{{ facility: 'Customer', contract: 'Contract', engineer: 'Engineer' }[mwRows] ?? 'State'}</th>
                   {mwRows === 'facility' && <th>State</th>}
-                  {mw.months.map((m) => <th key={m.key} className="num">{m.label}</th>)}
+                  <th>{{ facility: 'Customer', contract: 'Contract', engineer: 'Engineer' }[mwRows] ?? 'State'}</th>
+                  {mw.months.map((m) => <th key={m.key} className={m.total ? 'num care-mw-total' : 'num'}>{m.label}</th>)}
                 </tr>
               </thead>
               <tbody>
                 {mw.lines.map((l) => (
                   <tr key={l.name + l.state}>
-                    <td><strong>{l.name}</strong></td>
                     {mwRows === 'facility' && <td>{l.state}</td>}
-                    {mw.months.map((m) => <td key={m.key} className="num">{mwText(l.by[m.key], measure)}</td>)}
+                    <td><strong>{l.name}</strong></td>
+                    {mw.months.map((m) => <td key={m.key} className={m.total ? 'num strong care-mw-total' : 'num'}>{mwText(l.by[m.key], measure)}</td>)}
                   </tr>
                 ))}
               </tbody>
@@ -339,7 +368,7 @@ export default function CareReport({ ds, filters, assets, uptimeAssets = null, t
                 <tr>
                   <td><strong>Grand Total</strong></td>
                   {mwRows === 'facility' && <td />}
-                  {mw.months.map((m) => <td key={m.key} className="num strong">{mwText(mw.total[m.key], measure)}</td>)}
+                  {mw.months.map((m) => <td key={m.key} className={m.total ? 'num strong care-mw-total' : 'num strong'}>{mwText(mw.total[m.key], measure)}</td>)}
                 </tr>
               </tfoot>
             </table>

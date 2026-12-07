@@ -69,14 +69,22 @@ test('a date it cannot read is nothing, not a wrong number', () => {
   }
 });
 
-test('only the four are computed; everything else is typed', () => {
-  for (const k of ['pi_tat', 'pr_conversion_days', 'purchase_delay_days', 'standby_days']) {
+test('only the four and the two Revive Lab columns are computed; everything else is typed', () => {
+  for (const k of ['pi_tat', 'pr_conversion_days', 'purchase_delay_days', 'standby_days', 'trc_given_date', 'rl_status']) {
     assert.ok(isComputed(k), `${k} should be computed`);
   }
   for (const k of ['penalty_type', 'current_status', 'pi_no', 'pr_no', 'po_no', 'vendor_name']) {
     assert.ok(!isComputed(k), `${k} should stay editable`);
   }
-  assert.equal(Object.keys(COMPUTED).length, 4);
+  assert.ok(!isComputed('rl_code'), 'the Revive Lab request no stays editable');
+  assert.equal(Object.keys(COMPUTED).length, 6);
+});
+
+test('the Revive Lab dates come from the request, else the date typed before (1 Dec)', () => {
+  assert.equal(computeField('trc_given_date', { rl_given: '2026-11-30', trc_given_date: '2026-11-01' }, NOW), '2026-11-30');
+  assert.equal(computeField('trc_given_date', { trc_given_date: '2026-11-01' }, NOW), '2026-11-01');
+  assert.equal(computeField('rl_status', { rl_status_label: 'In repair' }, NOW), 'In repair');
+  assert.equal(computeField('rl_status', {}, NOW), null);
 });
 
 test('an unknown column is not silently computed as null', () => {

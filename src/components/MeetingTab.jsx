@@ -4,11 +4,13 @@ import { writeSheet, saveBlob } from '../data/xlsx.js';
 import { supabase } from '../data/supabase.js';
 import { trackerSummary } from '../data/summary.js';
 import TrackerSummary from './TrackerSummary.jsx';
+import RevivePopup, { normRl, rlStatusLook } from './RevivePopup.jsx';
+import ProcPopup from './ProcPopup.jsx';
 import {
   ALL_FIELDS, BLANK, BLANK_LABEL, MEETING_FIELDS, applyFilters, asChoice, holdRows,
   buildChoices, computeField, ensureRows, exportColumns, fieldsFor, filterField, isComputed,
-  loadLog, loadNotes, reconcileOpen, saveField, upColumns, whenOf,
-  CARE_DEFAULT_SHOWN, CARE_EXPORT_HEADINGS, CARE_STATUSES, CARE_TONES, careColumns, careStatusAt,
+  loadLog, loadNotes, loadProcLinks, loadRlLinks, procFill, PROC_KEYS, reconcileOpen, rlFor, saveField, upColumns, whenOf,
+  CARE_DEFAULT_SHOWN, CARE_EXPORT_HEADINGS, CARE_FIELDS, CARE_STATUSES, CARE_TONES, careColumns, careStatusAt,
 } from '../data/meeting.js';
 import { readGrid } from '../data/readSheet.js';
 import { careTicketId } from '../data/careReport.js';
@@ -25,6 +27,7 @@ function careWhen(v) {
 }
 /** One of the six, whatever its case; '' otherwise. */
 const careStatusOf = (v) => CARE_STATUSES.find((o) => o.toLowerCase() === String(v ?? '').trim().toLowerCase()) ?? '';
+const CARE_LABEL = Object.fromEntries(CARE_FIELDS.map((f) => [f.key, f.label]));
 /** "PMPT_013502", "pmpt 13502" or "PMPT13502" → the tracker's own "PMPT13502". */
 function careTicketKey(v) {
   const m = /^([A-Z]*)0*(\d+)$/.exec(String(v ?? '').toUpperCase().replace(/[_\s-]/g, ''));
@@ -603,7 +606,7 @@ function Cell({ value, kind, options, tones, disabled, onCommit, autoFocus, onDo
   useEffect(() => { setDraft(value ?? ''); sent.current = value ?? null; }, [value]);
 
   const commit = async () => {
-    const next = draft === '' ? null : draft;
+    const next = draft === '' ? null : (kind === 'rl' ? draft.split(',').map(normRl).filter(Boolean).join(', ') : draft);
     if ((value ?? null) === next || sent.current === next) return;
     sent.current = next;
     setState('saving');
@@ -658,6 +661,21 @@ function Cell({ value, kind, options, tones, disabled, onCommit, autoFocus, onDo
       </select>
     );
   }
+  // Text opens as tall as what is in it, growing as it is typed (the user, 1 Dec: "on click it is getting small").
+  if (kind === 'text') {
+    const fit = (el) => { if (el) { el.style.height = 'auto'; el.style.height = `${el.scrollHeight + 2}px`; } };
+    return (
+      <textarea
+        {...common}
+        ref={fit}
+        rows={1}
+        className={`${common.className} cell-text`}
+        onChange={(e) => { setDraft(e.target.value); fit(e.currentTarget); }}
+        onFocus={(e) => { const n = e.currentTarget.value.length; e.currentTarget.setSelectionRange(n, n); }}
+        onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); e.currentTarget.blur(); } }}
+      />
+    );
+  }
   return (
     <input
       {...common}
@@ -681,8 +699,9 @@ function Cell({ value, kind, options, tones, disabled, onCommit, autoFocus, onDo
  * of how a date behaves, one save-on-blur, and one place for it to go
  * wrong.
  */
-export function GridCell({ fieldKey, value, kind, options, tones, disabled, onCommit }) {
+export function GridCell({ fieldKey, value, kind, options, tones, disabled, locked, onCommit }) {
   const [editing, setEditing] = useState(false);
+  const [popup, setPopup] = useState(false);
   const shown = shownValue(fieldKey, value);
 
   if (editing) {
@@ -697,6 +716,41 @@ export function GridCell({ fieldKey, value, kind, options, tones, disabled, onCo
         onCommit={onCommit}
         onDone={() => setEditing(false)}
       />
+    );
+  }
+  // A Revive Lab ticket: the number opens its summary, the pencil changes it. KL's is locked: found from the ticket,
+  // never typed (the user, 1 Dec: "only in kl tracker only, bcz care360 are typing it").
+  if (kind === 'rl' && locked && !shown) return <span className="grid-cell is-nil">—</span>;
+  if (kind === 'rl' && shown) {
+    // One or more requests, each its own summary (a call can send more than one spare).
+    return (
+      <span className="rl-cell">
+        {String(shown).split(/\s*,\s*/).filter(Boolean).map((code) => (
+          <button key={code} type="button" className="rl-link" onClick={() => setPopup(code)} title="Revive Lab summary">{code}</button>
+        ))}
+        {!disabled && !locked && (
+          <button type="button" className="rl-edit" onClick={() => setEditing(true)} aria-label="Change the Revive Lab ticket">
+            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 20h4L19 9l-4-4L4 16z" /></svg>
+          </button>
+        )}
+        {popup && <RevivePopup code={popup} onClose={() => setPopup(false)} />}
+      </span>
+    );
+  }
+  // PI / PR / PO: each number opens Procurement's popup, the pencil changes it (the user, 3 Dec).
+  if (kind === 'proc' && shown) {
+    return (
+      <span className="rl-cell">
+        {String(shown).split(/\s*,\s*/).filter(Boolean).map((no) => (
+          <button key={no} type="button" className="rl-link" onClick={() => setPopup(no)} title="Procurement">{no}</button>
+        ))}
+        {!disabled && (
+          <button type="button" className="rl-edit" onClick={() => setEditing(true)} aria-label="Change it">
+            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 20h4L19 9l-4-4L4 16z" /></svg>
+          </button>
+        )}
+        {popup && <ProcPopup no={popup} onClose={() => setPopup(false)} />}
+      </span>
     );
   }
   return (
@@ -803,7 +857,7 @@ function EntryDialog({ ticket, note, types, canEdit, onCommit, onClose, subtitle
                 <span>{f.label}</span>
                 {isComputed(f.key) ? (
                   <span className="field-computed">
-                    {computeField(f.key, note) ?? '—'}
+                    {f.key === 'rl_status' && note?.rl_status_tones?.length ? <RlStatus tones={note.rl_status_tones} /> : (shownValue(f.key, computeField(f.key, note)) ?? '—')}
                     <em>worked out from the dates</em>
                   </span>
                 ) : (
@@ -811,7 +865,7 @@ function EntryDialog({ ticket, note, types, canEdit, onCommit, onClose, subtitle
                     value={note?.[f.key]}
                     kind={f.kind}
                     options={f.options ?? types} tones={f.tones}
-                    disabled={!canEdit}
+                    disabled={!canEdit || f.locked}
                     onCommit={onCommit(f.key)}
                   />
                 )}
@@ -1490,6 +1544,32 @@ export default function MeetingTab({
           if (r.tmStatus && n?.ticket_status == null) loaded.set(r.ticket, { ...(n ?? {}), ticket_status: r.tmStatus, fromTm: true });
         }
       }
+      // Each call's Revive Lab request and its dates, from the Revive Lab (0102; the user, 1 Dec). A failure leaves them blank.
+      if (fieldsFor(state).some((f) => f.key === 'rl_code')) {
+        try {
+          const links = await loadRlLinks(state);
+          for (const r of records) {
+            const n = loaded.get(r.ticket);
+            const rl = rlFor(links, r.ticket, n?.rl_code);
+            if (rl) {
+              const tones = [...new Map(rl.found.map((x) => rlStatusLook(x.status, x.closure))).entries()];
+              const label = tones.map(([l]) => l).join(', ');
+              loaded.set(r.ticket, { ...(n ?? {}), rl_code: n?.rl_code ?? rl.codes.join(', '), rl_given: rl.given, rl_back: rl.back, rl_status_label: label, rl_status_tones: tones });
+            }
+          }
+        } catch { /* the tracker without them */ }
+      }
+      // PI / PR / PO from Procurement for the blanks (0106; the user, 3 Dec). A typed value wins; a failure leaves them blank.
+      if (fieldsFor(state).some((f) => f.key === 'pi_no')) {
+        try {
+          const links = await loadProcLinks(state);
+          for (const r of records) {
+            const n = loaded.get(r.ticket);
+            const fill = procFill(links, r.ticket, n);
+            if (fill && Object.keys(fill).length) loaded.set(r.ticket, { ...(n ?? {}), ...fill });
+          }
+        } catch { /* the tracker without them */ }
+      }
       setProgress({ pct: 100, label: 'Ready' });
       setNotes(loaded);
       if (syncFailed) setError(`Entries are shown, but marking closed calls failed: ${syncFailed.message}. Reload to try again.`);
@@ -1504,8 +1584,10 @@ export default function MeetingTab({
   useEffect(() => { load(); }, [load]);
 
   /*
-   * Care 360's status Excel (the user, 27 Nov): PMPT ID and Ticket Status, saved against each open call. Read, then
-   * asked about with the counts, then written.
+   * Care 360's Excel upload (the user, 1 Dec: "like with sap no and any columns i can upload … make that button like
+   * that"): a PMPT ID column and any of the tracker's columns, by the tracker's heading or the Pending Call - Master's
+   * ("Pending From", "Resolution_Summary", "Remarks"). Only those columns change, a blank cell leaves the value as it
+   * is, and only open calls. Read, then asked about with the counts, then written.
    */
   const statusInput = useRef(null);
   const [statusPlan, setStatusPlan] = useState(null);
@@ -1515,43 +1597,78 @@ export default function MeetingTab({
     try {
       const grid = await readGrid(file);
       const loose = (h) => String(h ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
-      let head = -1; let idAt = -1; let stAt = -1;
+      const colOf = (h) => {
+        if (h.startsWith('ticketstatus') || h === 'pendingfrom') return 'ticket_status';
+        if (h.startsWith('resolutionsummary')) return 'current_status';
+        if (h === 'remarks' || h === 'remark') return 'coordinator_remark';
+        if (h.startsWith('revivelab') || h === 'rlticket' || h === 'rlno' || h === 'rlid') return 'rl_code';
+        return CARE_FIELDS.find((f) => loose(f.label) === h)?.key ?? null;
+      };
+      let head = -1; let idAt = -1; let cols = [];
       for (let r = 0; r < Math.min(10, grid.length) && head < 0; r++) {
         const hs = grid[r].map(loose);
         const id = hs.findIndex((h) => h === 'pmptid' || h === 'mptid' || h === 'ticket' || h === 'ticketid');
-        const st = hs.findIndex((h) => h.startsWith('ticketstatus'));
-        if (id >= 0 && st >= 0) { head = r; idAt = id; stAt = st; }
+        const found = [];
+        hs.forEach((h, i) => { const k = i === id ? null : colOf(h); if (k && !found.some((c) => c.key === k)) found.push({ key: k, at: i }); });
+        if (id >= 0 && found.length) { head = r; idAt = id; cols = found; }
       }
-      if (head < 0) throw new Error('The file needs a PMPT ID column and a Ticket Status column.');
+      if (head < 0) throw new Error('The file needs a PMPT ID column and at least one of the tracker\'s columns.');
+      const kindOf = Object.fromEntries(CARE_FIELDS.map((f) => [f.key, f.kind]));
+      const day = (v) => {
+        const x = String(v ?? '').trim();
+        if (/^\d+(\.\d+)?$/.test(x)) return new Date(Math.round((Number(x) - 25569) * 86400000)).toISOString().slice(0, 10);
+        const m = /^(\d{1,2})[-./](\d{1,2})[-./](\d{4})/.exec(x);
+        if (m) return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+        return /^\d{4}-\d{2}-\d{2}/.test(x) ? x.slice(0, 10) : null;
+      };
       const open = new Map(records.map((r) => [careTicketKey(r.ticket), r.ticket]));
-      const changes = new Map(); let notOpen = 0; let unknown = 0; let same = 0;
+      const changes = new Map(); const per = Object.fromEntries(cols.map((c) => [c.key, 0]));
+      let notOpen = 0; const badStatus = new Set(); let badDate = 0;
       for (const row of grid.slice(head + 1)) {
         const id = careTicketKey(row[idAt]);
-        const raw = String(row[stAt] ?? '').trim();
-        if (!id || !raw) continue;
-        const status = careStatusOf(raw);
-        if (!status) { unknown++; continue; }
+        if (!id) continue;
         const ticket = open.get(id);
-        if (!ticket) { notOpen++; continue; }
+        if (!ticket) { if (cols.some((c) => String(row[c.at] ?? '').trim())) notOpen++; continue; }
         const n = notes?.get(ticket);
-        if (n && !n.fromTm && n.ticket_status === status) { same++; continue; }
-        changes.set(ticket, status);
+        const set = {};
+        for (const { key, at } of cols) {
+          const rawv = String(row[at] ?? '').trim();
+          if (!rawv) continue;
+          let v = rawv;
+          if (key === 'ticket_status') {
+            v = careStatusOf(/^care\s*360$/i.test(rawv) ? 'Cyrix' : rawv);
+            if (!v) { badStatus.add(rawv); continue; }
+          } else if (key === 'rl_code') v = normRl(rawv);
+          else if (kindOf[key] === 'date') { v = day(rawv); if (!v) { badDate++; continue; } }
+          const was = key === 'ticket_status' && n?.fromTm ? null : n?.[key];
+          if (String(was ?? '') !== String(v)) { set[key] = v; per[key] += 1; }
+        }
+        if (Object.keys(set).length) changes.set(ticket, set);
       }
-      setStatusPlan({ name: file.name, changes, notOpen, unknown, same });
+      setStatusPlan({ name: file.name, changes, cols: cols.map((c) => c.key), per, notOpen, badStatus: [...badStatus], badDate });
     } catch (e) {
       setStatusMsg({ bad: true, text: e.message });
     }
   };
   const applyStatusPlan = async () => {
-    const list = [...statusPlan.changes].map(([ticket, ticket_status]) => ({ state, ticket, ticket_status }));
+    // Rows with the same columns go together, so a column not in a row is never written as blank.
+    const groups = new Map();
+    for (const [ticket, set] of statusPlan.changes) {
+      const sig = Object.keys(set).sort().join(',');
+      if (!groups.has(sig)) groups.set(sig, []);
+      groups.get(sig).push({ state, ticket, ...set });
+    }
     setStatusPlan((p) => ({ ...p, busy: true }));
     try {
-      for (let i = 0; i < list.length; i += 500) {
-        const { error: e } = await supabase.from('meeting_note').upsert(list.slice(i, i + 500), { onConflict: 'state,ticket' });
-        if (e) throw e;
+      for (const list of groups.values()) {
+        for (let i = 0; i < list.length; i += 500) {
+          const { error: e } = await supabase.from('meeting_note').upsert(list.slice(i, i + 500), { onConflict: 'state,ticket' });
+          if (e) throw e;
+        }
       }
+      const n = statusPlan.changes.size;
       setStatusPlan(null);
-      setStatusMsg({ text: `${list.length.toLocaleString()} updated` });
+      setStatusMsg({ text: `${n.toLocaleString()} ${n === 1 ? 'call' : 'calls'} updated` });
       window.dispatchEvent(new Event('care-status-changed'));
       await load();
     } catch (e) {
@@ -1562,7 +1679,18 @@ export default function MeetingTab({
 
   const commit = useCallback((ticket, key) => async (value) => {
     const updated = await saveField(state, ticket, key, value);
-    setNotes((prev) => new Map(prev).set(ticket, updated));
+    // Keep what was added on load and is not in the saved row — the Revive Lab request, its dates and status, Care 360's
+    // export status — so typing in a column no longer blanks the RL ticket (the user, 3 Dec).
+    setNotes((prev) => {
+      const was = prev.get(ticket) ?? {};
+      const keep = {};
+      for (const k of ['rl_given', 'rl_back', 'rl_status_label', 'rl_status_tones', 'fromTm']) if (was[k] !== undefined) keep[k] = was[k];
+       // What Procurement filled stays on screen when another column is saved.
+       for (const k of PROC_KEYS) if (k !== key && updated?.[k] == null && was[k] != null) keep[k] = was[k];
+      if (updated?.rl_code == null && was.rl_code != null && key !== 'rl_code') keep.rl_code = was.rl_code;
+      if (updated?.ticket_status == null && was.ticket_status != null && key !== 'ticket_status') keep.ticket_status = was.ticket_status;
+      return new Map(prev).set(ticket, { ...updated, ...keep });
+    });
     if (key === 'ticket_status') window.dispatchEvent(new Event('care-status-changed'));
   }, [state]);
 
@@ -1838,13 +1966,38 @@ export default function MeetingTab({
    * is scrolled down cannot leave the window past the end showing
    * nothing on a table that plainly has rows in it.
    */
-  const first = Math.max(0, Math.floor(scrollTop / ROW_H) - OVERSCAN);
-  const count = Math.ceil(boxH / ROW_H) + OVERSCAN * 2;
+  /*
+   * Rows of their own height (the user, 1 Dec: Care 360's Resolution Summary wrapped in full, "each row height may be
+   * different"). Each drawn row is measured; one not yet drawn counts as ROW_H. The spacers are the sums above and
+   * below the window, so the scrollbar stays true as rows are met.
+   */
+  const heights = useRef(new Map());
+  const [heightTick, setHeightTick] = useState(0);
+  const tickQueued = useRef(false);
+  const measureRow = useCallback((ticket) => (el) => {
+    if (!el) return;
+    const h = el.offsetHeight;
+    if (h && Math.abs((heights.current.get(ticket) ?? 0) - h) > 1) {
+      heights.current.set(ticket, h);
+      if (!tickQueued.current) { tickQueued.current = true; requestAnimationFrame(() => { tickQueued.current = false; setHeightTick((n) => n + 1); }); }
+    }
+  }, []);
+  const tops = useMemo(() => {
+    // A row not yet drawn counts as the average of those that have been, so a jump lands near where it should.
+    let sum = 0; for (const h of heights.current.values()) sum += h;
+    const guess = heights.current.size ? sum / heights.current.size : ROW_H;
+    const a = new Float64Array(visible.length + 1);
+    for (let i = 0; i < visible.length; i += 1) a[i + 1] = a[i] + (heights.current.get(visible[i].ticket) ?? guess);
+    return a;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visible, heightTick]);
+  const rowAt = (y) => { let lo = 0; let hi = visible.length; while (lo < hi) { const m = (lo + hi) >> 1; if (tops[m + 1] <= y) lo = m + 1; else hi = m; } return lo; };
+  const first = Math.max(0, rowAt(scrollTop) - OVERSCAN);
   const start = Math.min(first, Math.max(0, visible.length - 1));
-  const end = Math.min(visible.length, start + count);
+  const end = Math.min(visible.length, rowAt(scrollTop + boxH) + 1 + OVERSCAN);
   const window_ = visible.slice(start, end);
-  const before = start;
-  const after = Math.max(0, visible.length - end);
+  const before = tops[start] ?? 0;
+  const after = Math.max(0, (tops[visible.length] ?? 0) - (tops[end] ?? 0));
 
   /*
    * The tracker as a spreadsheet.
@@ -1883,7 +2036,7 @@ export default function MeetingTab({
         // this writer deliberately does not carry.
         ...Object.fromEntries(fields.map((f) => [
           f.key,
-          isComputed(f.key) ? computeField(f.key, note) : shownValue(f.key, note[f.key]),
+          isComputed(f.key) ? shownValue(f.key, computeField(f.key, note)) : shownValue(f.key, note[f.key]),
         ])),
       };
     });
@@ -2105,20 +2258,22 @@ export default function MeetingTab({
                 ref={statusInput} type="file" accept=".xlsx" hidden
                 onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) readStatusFile(f); }}
               />
-              <button type="button" className="meeting-export" onClick={() => statusInput.current?.click()} disabled={statusPlan?.busy}>
+              <button type="button" className="meeting-export" onClick={() => statusInput.current?.click()} disabled={statusPlan?.busy}
+                      title="An Excel of PMPT ID and the columns to change">
                 <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor"
                      strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                   <path d="M12 16V5M8 9l4-4 4 4" /><path d="M5 19h14" />
                 </svg>
-                Upload status
+                Upload
               </button>
               {statusPlan && (
                 <span className="care-status-plan" role="status">
                   <span>
-                    {statusPlan.changes.size.toLocaleString()} to update
-                    {statusPlan.same ? ` · ${statusPlan.same.toLocaleString()} same` : ''}
+                    {statusPlan.changes.size.toLocaleString()} calls to update
+                    {statusPlan.cols.map((k) => ` · ${CARE_LABEL[k] ?? k} ${statusPlan.per[k].toLocaleString()}`).join('')}
                     {statusPlan.notOpen ? ` · ${statusPlan.notOpen.toLocaleString()} not open` : ''}
-                    {statusPlan.unknown ? ` · ${statusPlan.unknown.toLocaleString()} status not known` : ''}
+                    {statusPlan.badStatus.length ? ` · status not known: ${statusPlan.badStatus.join(', ')}` : ''}
+                    {statusPlan.badDate ? ` · ${statusPlan.badDate} dates not read` : ''}
                   </span>
                   {statusPlan.changes.size > 0 && (
                     <button type="button" className="care-status-ok" onClick={applyStatusPlan} disabled={statusPlan.busy}>
@@ -2383,11 +2538,11 @@ export default function MeetingTab({
             </thead>
             <tbody>
               {/* The height of everything above the window. */}
-              {before > 0 && <tr className="spacer" style={{ height: before * ROW_H }} />}
+              {before > 0 && <tr className="spacer" style={{ height: before }} />}
               {window_.map((r) => {
                 const note = notes.get(r.ticket);
                 return (
-                  <tr key={r.ticket}>
+                  <tr key={r.ticket} ref={measureRow(r.ticket)}>
                     {/* One cell per heading, from the same list the headings
                         come from — the columns somebody chose to see, in
                         their order. A body row out of step with its heading
@@ -2439,7 +2594,7 @@ export default function MeetingTab({
                                 way to type it. See COMPUTED in data/meeting.js. */}
                             {isComputed(f.key) ? (
                               <span className="cell-computed">
-                                {computeField(f.key, note) ?? '—'}
+                                {f.key === 'rl_status' && note?.rl_status_tones?.length ? <RlStatus tones={note.rl_status_tones} /> : (shownValue(f.key, computeField(f.key, note)) ?? '—')}
                               </span>
                             ) : (
                               <GridCell
@@ -2448,6 +2603,7 @@ export default function MeetingTab({
                                 kind={f.kind}
                                 options={f.options ?? types} tones={f.tones}
                                 disabled={!canEdit}
+                                locked={f.locked}
                                 onCommit={commit(r.ticket, f.key)}
                               />
                             )}
@@ -2496,7 +2652,7 @@ export default function MeetingTab({
                   </tr>
                 );
               })}
-              {after > 0 && <tr className="spacer" style={{ height: after * ROW_H }} />}
+              {after > 0 && <tr className="spacer" style={{ height: after }} />}
             </tbody>
           </table>
 
@@ -2547,4 +2703,9 @@ function SortMark({ active, dir }) {
       <path className={active && dir === 'desc' ? 'is-on' : undefined} d="M4 12.5 0.8 8.4H7.2Z" />
     </svg>
   );
+}
+
+/** The Revive Lab status, each in its colour as the Revive Lab history shows it (the user, 1 Dec). */
+function RlStatus({ tones }) {
+  return tones.map(([l, c], i) => <span key={l} style={{ color: c }}>{i ? ', ' : ''}{l}</span>);
 }

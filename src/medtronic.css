@@ -186,6 +186,50 @@
 .mt-tiles.is-three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .mt-panels { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); }
 .mt-panel-wide { grid-column: 1 / -1; }
+/* Open by age and Open by order status share the full row (the user, 1 Dec: "EXTEND"). */
+.mt-panel-pair { grid-column: 1 / -1; display: grid; gap: 16px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (max-width: 760px) { .mt-panel-pair { grid-template-columns: minmax(0, 1fr); } }
+
+/* By purpose of visit: a card per purpose (the user, 1 Dec). */
+.mt-purpose-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px 16px; flex-wrap: wrap; margin-bottom: 14px; }
+.mt-purpose-head h2 { margin: 0; }
+.mt-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; list-style: none; margin: 0; padding: 0; font-size: 12px; color: var(--text-secondary); }
+.mt-legend li { display: inline-flex; align-items: center; gap: 6px; }
+.mt-legend i, .mt-purpose-stages i { width: 9px; height: 9px; border-radius: 3px; display: inline-block; flex: none; }
+.mt-purpose-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); }
+.mt-purpose-card {
+  position: relative; display: flex; flex-direction: column; gap: 10px; text-align: left; font: inherit; color: inherit; cursor: pointer;
+  padding: 14px 16px; border-radius: 16px; overflow: visible;
+  border: 1.5px solid transparent;
+  background: color-mix(in srgb, var(--p) 9%, var(--surface)); /* like the Medtronic date boxes: a soft fill, the border on hover only (the user, 1 Dec) */
+  transition: transform 0.28s var(--ease), box-shadow 0.28s var(--ease), border-color 0.28s;
+}
+/* A colour of its own per purpose: the border (the user, 1 Dec); no stripe at the left. */
+.mt-purpose-card .mt-purpose-name { color: color-mix(in srgb, var(--p) 70%, var(--text-primary)); }
+/* Hover the same as the tiles at the top (the user, 1 Dec: "standardise hover in that dashboard, like top area"):
+   lift 3px, the large shadow, the border in its colour. */
+.mt-purpose-card:hover { transform: translateY(-3px); box-shadow: var(--shadow-lg); border-color: var(--p); }
+.mt-purpose-card:hover .mt-purpose-share, :root[data-theme='dark'] .mt-purpose-card:hover .mt-purpose-share { background: var(--p); border-color: var(--p); color: var(--surface); }
+.mt-purpose-card:active { transform: translateY(-1px) scale(0.99); }
+.mt-purpose-card:focus-visible { outline: 2px solid var(--p); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .mt-purpose-card { transition: none; } .mt-purpose-card:hover { transform: none; } }
+.mt-purpose-top { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.mt-purpose-name { font-weight: 650; font-size: 15px; min-width: 0; }
+.mt-purpose-open { flex: none; font-size: 13px; color: var(--text-secondary); white-space: nowrap; }
+.mt-purpose-open b { font-size: 24px; font-weight: 700; color: var(--text-primary); margin-right: 3px; font-variant-numeric: tabular-nums; }
+.mt-purpose-bar { display: flex; gap: 2px; height: 10px; border-radius: var(--radius-pill); overflow: hidden; background: var(--track-bg); }
+.mt-purpose-bar i { display: block; height: 100%; min-width: 4px; animation: mtGrow 0.7s var(--ease) both; transform-origin: left; }
+.mt-purpose-bar i.is-empty { flex-grow: 1; background: transparent; }
+.mt-purpose-stages { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 12px; font-size: 12.5px; color: var(--text-secondary); }
+.mt-purpose-stages > span { display: flex; align-items: center; gap: 6px; }
+.mt-purpose-stages b { margin-left: auto; color: var(--text-primary); font-variant-numeric: tabular-nums; }
+.mt-purpose-stages .is-zero { opacity: 0.5; }
+.mt-purpose-foot { display: flex; justify-content: space-between; gap: 6px 12px; flex-wrap: wrap; padding-top: 10px; border-top: 1px solid var(--gridline); font-size: 12.5px; color: var(--text-secondary); }
+.mt-purpose-foot b { color: var(--text-primary); font-variant-numeric: tabular-nums; }
+.mt-purpose-foot .is-late, .mt-purpose-foot .is-late b { color: var(--status-critical); font-weight: 600; }
+.mt-purpose-share { position: absolute; top: -10px; right: 14px; padding: 2px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 700; background: color-mix(in srgb, var(--p) 12%, var(--surface)); border: 1.5px solid var(--p); color: color-mix(in srgb, var(--p) 72%, #000); transition: background 0.2s, color 0.2s; }
+:root[data-theme='dark'] .mt-purpose-share { color: color-mix(in srgb, var(--p) 60%, #fff); }
+@media (max-width: 640px) { .mt-purpose-grid { grid-template-columns: minmax(0, 1fr); } }
 .mt-panel h2 { margin-bottom: 14px; }
 
 .mt-bars { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
@@ -533,7 +577,18 @@
 .dev-signin { display: grid; gap: 10px; max-width: 280px; margin: 12vh auto 0; }
 
 /* ---- 0077: the engineer's steps, the Medtronic tag, TAT (23 Nov 2026) ---- */
-.mt-tiles.is-stages { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+/* The dashboard tiles in one row at any zoom (the user, 1 Dec: "make it single in any zoom"); a narrow screen scrolls them sideways. */
+.mt-tiles.is-stages { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 10px; }
+.mt-tiles.is-stages .kpi { min-width: 0; padding: 12px 13px; }
+.mt-tiles.is-stages .k-top { gap: 6px; }
+.mt-tiles.is-stages .k-label { min-width: 0; white-space: normal; line-height: 1.25; } /* a long name wraps, never cut ("Completion TAT") */
+.mt-tiles.is-stages .k-icon { flex: none; }
+.mt-tiles.is-stages .k-value { font-size: clamp(20px, 2.1vw, 32px); }
+@media (max-width: 900px) {
+  .mt-tiles.is-stages { grid-auto-columns: 118px; overflow-x: auto; scroll-snap-type: x proximity; padding: 4px 2px 6px; scrollbar-width: thin; }
+  .mt-tiles.is-stages .kpi { scroll-snap-align: start; }
+  .mt-tiles.is-stages .k-value { font-size: 24px; }
+}
 .mt-badge.is-to_accept { color: var(--series-2); background: color-mix(in srgb, var(--series-2) 14%, transparent); }
 .mt-badge.is-to_start { color: var(--series-1); background: color-mix(in srgb, var(--series-1) 13%, transparent); }
 .mt-badge.is-pending { color: var(--series-4); background: color-mix(in srgb, var(--series-4) 14%, transparent); }
@@ -777,4 +832,23 @@
   .mt-alert-tab b { font-size: 20px; }
 }
 .mt-tickets ~ .mt-alert-tabs, .mt-dash > .mt-alert-tabs { margin-bottom: 16px; }
-.mt-alert-tab:hover { border-color: var(--c); }
+.mt-alert-tab { transition: transform 0.28s var(--ease), box-shadow 0.28s var(--ease), border-color 0.28s; }
+.mt-alert-tab:hover { border-color: var(--c); transform: translateY(-3px); box-shadow: var(--shadow-lg); }
+@media (prefers-reduced-motion: reduce) { .mt-alert-tab:hover { transform: none; } }
+
+/* Purpose filter checkboxes; edit site / purpose (5 Dec). */
+.mt-pick-check { flex: none; width: 16px; height: 16px; margin: 0 2px 0 0; accent-color: var(--series-1); pointer-events: none; }
+.mt-edit-row { grid-column: 1 / -1; display: flex; justify-content: flex-end; }
+.mt-edit-box { grid-column: 1 / -1; display: grid; gap: 10px; padding: 12px; border: 1px solid var(--border, #333); border-radius: 14px; }
+.mt-edit-box .mt-field { display: grid; gap: 4px; }
+.mt-edit-box .mt-field > span { font-size: 12px; color: var(--text-secondary); }
+.mt-edit-box input[type='text'] { padding: 9px 12px; border-radius: 10px; border: 1px solid var(--border, #333); background: transparent; color: inherit; font: inherit; font-size: 16px; }
+.mt-edit-act { display: flex; justify-content: flex-end; gap: 8px; }
+
+/* A duration on one line, a size smaller (5 Dec). */
+.mt-tiles .kpi.is-dur .k-value { white-space: nowrap; font-size: clamp(18px, 1.6vw, 26px); }
+/* Search smaller, Excel green at the end of the filter row (5 Dec). */
+.mt-filters .mt-search { flex: 0 1 220px; min-width: 160px; }
+.mt-filters .mt-excel { margin-left: auto; flex: none; white-space: nowrap; background: #16a34a; border-color: #16a34a; color: #fff; }
+.mt-filters .mt-excel:hover:not(:disabled) { background: #15803d; border-color: #15803d; }
+@media (max-width: 640px) { .mt-filters .mt-search { flex: 1 1 100%; } }

@@ -615,14 +615,24 @@ no transform that pushes a grid column. Its one real expense is `MetricChart`, w
 its own width as the column moves; that is why the observer there rounds and skips
 no-op updates.
 
-**It puts itself away once the work is touched**, at every width above the strip: a press
-anywhere outside it, or Escape. **Picking a section does not close it** — that closes on
-somebody *using* the nav, which made the names useless for the one thing they are for.
-Open it to read the labels, press Penalty, and it shut; comparing two sections then meant
-reopening it every single time. Nothing is remembered between visits, for the related
-reason that a nav which shuts itself has no resting open state worth restoring. `HAS_RAIL`
-in `SideNav.jsx` is the one place that decides, and it gates every auto-close so the phone
-strip is never subject to rules written for a column that is not on screen.
+**It follows the shared Cyrix side menu** (cyrix-nav-kit v3.2, 5 Dec 2026). "Side menu" at
+the foot of the rail offers Expanded, Collapsed and Expand on hover, kept in
+`localStorage['cyrix.nav']`, the key every module on app.cyrix.in shares, so the choice made
+in Spare or KPI holds here. Expanded widens the column as above, capped at 208px (13 rem;
+Kevin asked for no blank width) and otherwise fitted to the longest name. Expand on hover is
+the one case that floats: the grid column stays at the rail's 60px and the names lie over
+the page while the pointer is on the rail, because a column that resized under a passing
+mouse would shove every figure about. Picking a section never closes it. `HAS_RAIL` in
+`SideNav.jsx` still gates everything so the phone strip is never subject to these rules.
+
+**The masthead carries the frame every module shares**: the `CyraMark` at the left,
+`KitAccount` at the right (Go to… with Ctrl+K, the theme switch, the profile card with
+Light / Dark / System, sign out), and the tab title `Cyra · BEMMP · <section>`. SideNav
+publishes the sections to `KitAccount` through `setKitPages`, so no screen threads its tabs
+up to the masthead. The profile card is portalled to `<body>` because the masthead clips
+its own overflow. Styles are `src/kit-frame.css`, identical in Spare and Cyra; the `--kf-*`
+colours are mapped to this stylesheet's tokens at the end of `styles.css`. The assistant's
+round badge is `.cyra-face`, not `.cyra-mark`, which is the wordmark's class.
 
 The icon sits at the same x in both states — one `padding-left` puts it dead centre of the
 60px rail and at a normal indent in the 208px column — so the labels appear beside it

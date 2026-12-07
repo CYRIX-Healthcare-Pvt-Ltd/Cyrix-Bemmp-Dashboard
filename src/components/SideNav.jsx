@@ -1,7 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import ThemeToggle from './ThemeToggle.jsx';
-import Avatar from './Avatar.jsx';
-import { ROLE_LABEL } from '../data/users.js';
+import { setKitPages } from './KitAccount.jsx';
 
 /**
  * Vertical navigation: a rail of icons, with the section names on demand.
@@ -15,9 +13,16 @@ import { ROLE_LABEL } from '../data/users.js';
  * exactly the tiles somebody opened the nav to navigate away from, and a number
  * half-hidden behind chrome is worse than a number off the edge of the screen.
  *
- * Since 14 Nov it is a switch (the user): only the arrow at its foot opens or
- * closes it — no hover, no press on the rail, no closing when the page is
- * pressed. A press on its empty space works the same switch. It starts expanded at every sign-in; the arrow's choice holds for that visit.
+ * Since 5 Dec it follows the shared Cyrix side menu (cyrix-nav-kit v3.2):
+ * Expanded, Collapsed or Expand on hover, picked from "Side menu" at its foot
+ * and kept in localStorage `cyrix.nav`, which every module on app.cyrix.in
+ * shares. Expanded widens the column as before; Expand on hover floats the
+ * names over the page for as long as the pointer is on the rail, because a
+ * column that resized under a passing mouse would shove every figure about.
+ * A press on its empty space still flips Expanded and Collapsed.
+ *
+ * The account (who, theme, sign out) moved up to the masthead's profile card
+ * with the rest of the frame, so the foot is the data upload and the way out.
  *
  * The width lives on the root as `--nav-w` because the shell's grid is sized
  * from it, and the attribute set here is what the stylesheet transitions.
@@ -54,8 +59,25 @@ const ICONS = {
   settings: <><circle cx="12" cy="12" r="3" /><path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M5.6 18.4l1.8-1.8M16.6 7.4l1.8-1.8" /></>,
 };
 
+const NAV_KEY = 'cyrix.nav';
+const MODES = [
+  { id: 'open', label: 'Expanded' },
+  { id: 'folded', label: 'Collapsed' },
+  { id: 'hover', label: 'Expand on hover' },
+];
+const isMode = (v) => v === 'open' || v === 'folded' || v === 'hover';
+function readMode() {
+  try {
+    const v = localStorage.getItem(NAV_KEY);
+    if (isMode(v)) return v;
+  } catch { /* storage blocked */ }
+  return window.innerWidth < 1280 ? 'folded' : 'open';
+}
+
 export default function SideNav({
-  tabs, active, onSelect, onUpload, onSignOut, signedIn, profile, roleLabel,
+  // onSignOut, signedIn, profile and roleLabel are still passed by every
+  // screen; the masthead's profile card uses them now.
+  tabs, active, onSelect, onUpload,
   /**
    * False on a phone, where the rail is a strip along the bottom and the
    * account controls live in the header instead — the same place Spare
@@ -70,14 +92,41 @@ export default function SideNav({
    * A switch (the user, 14 Nov: "on click the collapse arrow only it should go, like a switch"): only the arrow
    * opens or closes it, nothing else, and the choice is kept for the next visit.
    */
-  // Expanded at every sign-in and fresh visit (the user, 14 Nov); the arrow's choice holds for the rest of the visit.
-  const [open, setOpenRaw] = useState(() => { try { return sessionStorage.getItem('bemmp_nav_open') !== '0'; } catch { return true; } });
-  const setOpen = (v) => setOpenRaw((o) => {
-    const n = typeof v === 'function' ? v(o) : v;
-    try { sessionStorage.setItem('bemmp_nav_open', n ? '1' : '0'); } catch { /* memory only */ }
-    return n;
-  });
+  const [mode, setModeRaw] = useState(readMode);
+  const [hovering, setHovering] = useState(false);
+  const [menu, setMenu] = useState(false);
+  const setMode = (m) => {
+    try { localStorage.setItem(NAV_KEY, m); } catch { /* still applies for this tab */ }
+    setModeRaw(m);
+    if (m !== 'hover') setHovering(false);
+  };
+  // Another module, in another tab, changing the shared choice.
+  useEffect(() => {
+    const onStorage = (e) => { if (e.key === NAV_KEY && isMode(e.newValue)) setModeRaw(e.newValue); };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
+  const peek = mode === 'hover' && (hovering || menu);
+  const open = mode === 'open' || peek;
+  const setOpen = (v) => setMode((typeof v === 'function' ? v(mode === 'open') : v) ? 'open' : 'folded');
   const navRef = useRef(null);
+  const menuRef = useRef(null);
+
+  // Clicking away or Escape closes the mode menu.
+  useEffect(() => {
+    if (!menu) return undefined;
+    const onDown = (e) => { if (!menuRef.current?.contains(e.target)) setMenu(false); };
+    const onKey = (e) => { if (e.key === 'Escape') setMenu(false); };
+    document.addEventListener('pointerdown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => { document.removeEventListener('pointerdown', onDown); document.removeEventListener('keydown', onKey); };
+  }, [menu]);
+
+  // Go to… (Ctrl+K) and the tab title read the sections from here.
+  useEffect(() => {
+    setKitPages({ tabs, active, onSelect });
+  }, [tabs, active, onSelect]);
+  useEffect(() => () => setKitPages({ tabs: [], active: null, onSelect: null }), []);
 
   /*
    * How tall the rail can be without hanging off the screen.
@@ -128,8 +177,9 @@ export default function SideNav({
    * without anything having to be stamped ahead of it.
    */
   useEffect(() => {
-    document.documentElement.dataset.nav = open ? 'full' : 'rail';
-  }, [open]);
+    // Only Expanded widens the column; a hover peek floats over it.
+    document.documentElement.dataset.nav = mode === 'open' ? 'full' : 'rail';
+  }, [mode]);
 
   /*
    * Open, it is only as wide as this page's longest section name needs (the user, 14 Nov: "does this much width
@@ -148,7 +198,7 @@ export default function SideNav({
         const pad = parseFloat(getComputedStyle(it).paddingRight) || 0;
         need = Math.max(need, label.getBoundingClientRect().right - it.getBoundingClientRect().left + pad + 1);
       }
-      if (need) document.documentElement.style.setProperty('--nav-full', `${Math.ceil(Math.min(240, Math.max(150, need + 4)))}px`);
+      if (need) document.documentElement.style.setProperty('--nav-full', `${Math.ceil(Math.min(208, Math.max(150, need + 4)))}px`);
     };
     fit();
     document.fonts?.ready?.then(fit);
@@ -180,7 +230,7 @@ export default function SideNav({
    */
   // A second press on the open section folds the rail, like the arrow (the user, 28 Nov).
   const select = (id) => {
-    if (id === active && window.matchMedia(HAS_RAIL).matches) { setOpen((v) => !v); return; }
+    if (id === active && mode !== 'hover' && window.matchMedia(HAS_RAIL).matches) { setOpen((v) => !v); return; }
     onSelect(id);
   };
 
@@ -188,8 +238,8 @@ export default function SideNav({
 <a
             className="sidenav-item sidenav-apps"
             href="/"
-            title={open ? undefined : 'All Cyrix modules'}
-            aria-label="All Cyrix modules"
+            title="All apps"
+            aria-label="All apps"
           >
             <svg
               viewBox="0 0 24 24" width="18" height="18" fill="none"
@@ -202,7 +252,7 @@ export default function SideNav({
               <rect x="3.5" y="13.5" width="7" height="7" rx="1.5" />
               <rect x="13.5" y="13.5" width="7" height="7" rx="1.5" />
             </svg>
-            <span className="sidenav-label">Modules</span>
+            <span className="sidenav-label">All apps</span>
           </a>
   );
   const modulesCell = <li className="sidenav-apps-cell">{modulesLink}</li>;
@@ -210,12 +260,14 @@ export default function SideNav({
   return (
     <nav
       ref={navRef}
-      className={`sidenav${open ? ' is-open' : ''}`}
+      className={`sidenav${open ? ' is-open' : ''}${peek ? ' is-peek' : ''}`}
       aria-label="Sections"
-      // The empty space works the switch too, like the arrow (the user, 14 Nov); controls keep their own job.
+      onPointerEnter={(e) => { if (mode === 'hover' && e.pointerType === 'mouse') setHovering(true); }}
+      onPointerLeave={() => setHovering(false)}
+      // The empty space flips Expanded and Collapsed (the user, 14 Nov); controls keep their own job.
       onClick={(e) => {
-        if (!window.matchMedia(HAS_RAIL).matches) return
-        if (e.target.closest('a, button, input, select, label, [role="button"]')) return
+        if (!window.matchMedia(HAS_RAIL).matches || mode === 'hover') return
+        if (e.target.closest('a, button, input, select, label, [role="button"], [role="menu"]')) return
         setOpen((v) => !v)
       }}
     >
@@ -229,7 +281,7 @@ export default function SideNav({
               aria-current={active === t.id ? 'page' : undefined}
               // The label is clipped away in the rail but must still reach a
               // screen reader and a hover.
-              title={open ? undefined : t.label}
+              title={t.label}
               aria-label={t.label}
               onClick={() => select(t.id)}
             >
@@ -257,23 +309,15 @@ export default function SideNav({
           </li>
         ))}
 
-        {/* On a phone the way out stays in the strip; on the rail it sits just above Sign out (the user, 28 Nov). */}
+        {/* On a phone the way out stays in the strip; on the rail it sits in the foot. */}
         {!showAccountControls && modulesCell}
       </ul>
 
       {/*
-        The controls that belong to the account rather than to the data.
-        They were three pills at the top right, which put loading a
-        workbook, changing the theme and signing out in the same row as
-        the contract switcher — one of those is a thing you do to the
-        dashboard and the others are things you do to your session.
-
-        Down here they read as what they are, and they are in the place
-        every other module keeps them: Spare has had exactly this group at
-        the foot of its rail all along.
-
-        Separated by a rule rather than a gap, because the sections above
-        are a list you move through and these are not part of it.
+        The data upload, the way out and the side-menu choice. Who is signed
+        in, the theme and signing out live in the masthead's profile card,
+        where every other module keeps them (5 Dec). Separated by a rule:
+        the sections above are a list you move through and these are not.
       */}
       {showAccountControls && (
       <div className="sidenav-foot">
@@ -295,76 +339,47 @@ export default function SideNav({
           </button>
         )}
 
-        <ThemeToggle className="sidenav-item" labelClassName="sidenav-label" />
-
-        {/*
-          Who is signed in, between the theme and the way out — the order
-          Spare has always had at the foot of its rail, so the two modules
-          are one habit rather than two.
-
-          A row of its own rather than a name with a button tucked beside
-          it, which is what keeps every cell in this column the same shape
-           and keeps signing out reachable in the rail as well as the panel.
-          Not a link: BEMMP has no account page to send anybody to, and a
-          row that looks pressable and does nothing is worse than a row
-          that plainly states who you are.
-
-          The avatar sits at the same x as the icons above it, so nothing
-          in the column steps sideways when the panel opens.
-        */}
-        {profile && (
-          <div className="sidenav-item sidenav-me" title={`Signed in as ${profile.code}`}>
-            <Avatar
-              name={profile.full_name}
-              src={profile.avatar}
-              className="sidenav-me-face"
-            />
-            <span className="sidenav-label sidenav-me-text">
-              <span className="sidenav-me-name">{profile.full_name}</span>
-              <span className="sidenav-me-role">
-                {roleLabel ?? ROLE_LABEL[profile.role] ?? profile.role}
-              </span>
-            </span>
-          </div>
-        )}
-
         {modulesLink}
 
-        {signedIn && (
+        <div className="sidenav-mode" ref={menuRef}>
           <button
             type="button"
-            className="sidenav-item sidenav-signout"
-            onClick={onSignOut}
-            title={open ? undefined : 'Sign out'}
-            aria-label="Sign out"
+            className="sidenav-item"
+            aria-haspopup="menu"
+            aria-expanded={menu}
+            title={`Side menu: ${MODES.find((m) => m.id === mode)?.label}`}
+            aria-label="Side menu"
+            onClick={() => setMenu((v) => !v)}
           >
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none"
                  stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"
                  aria-hidden="true">
-              <path d="M15 17l5-5-5-5M20 12H9M12 20H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h6" />
+              <rect x="3.5" y="4.5" width="17" height="15" rx="2" /><path d="M9.5 4.5v15" />
             </svg>
-            <span className="sidenav-label">Sign out</span>
+            <span className="sidenav-label">Side menu</span>
           </button>
-        )}
+          {menu && (
+            <div className="kf-menu" role="menu" aria-label="Side menu">
+              <div className="kf-menu-head">Side menu</div>
+              {MODES.map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={mode === m.id}
+                  className="kf-menu-item"
+                  onClick={() => { setMode(m.id); setMenu(false); }}
+                >
+                  <span className="kf-menu-tick" aria-hidden="true">{mode === m.id ? '✓' : ''}</span>
+                  {m.label}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
       </div>
       )}
 
-      {/* Icon only. A labelled control and an "as of" line under six labelled
-          controls was three kinds of text in a column that wants one, and the
-          date is already in the masthead. */}
-      <button
-        type="button"
-        className="sidenav-collapse"
-        onClick={() => setOpen((v) => !v)}
-        aria-expanded={open}
-        aria-label={open ? 'Hide section names' : 'Show section names'}
-        title={open ? 'Hide names' : 'Show names'}
-      >
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none"
-             stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-          <path d={open ? 'M15 6l-6 6 6 6' : 'M9 6l6 6-6 6'} />
-        </svg>
-      </button>
     </nav>
   );
 }

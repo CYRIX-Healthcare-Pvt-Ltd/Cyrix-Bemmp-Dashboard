@@ -25,14 +25,19 @@ import { MONTHS } from './store.js';
 export const MEETING_FIELDS = [
   { key: 'penalty_type', label: 'Penalty type', kind: 'select', primary: true },
   { key: 'current_status', label: 'Current status as on date', kind: 'text', primary: true , width: 320 },
-  { key: 'trc_given_date', label: 'TRC given', kind: 'date' },
-  { key: 'trc_spare_received_date', label: 'TRC spare received', kind: 'date' },
+  /* The Revive Lab request against the call, found from its ticket in the Revive Lab (0102) or typed; the one of
+     these three anyone edits. Given and its status come from that request; Returned to engineer gave way to the
+     status (the user, 1 Dec: "revive lab status, remove returned to eng"). The status is not stored: virtual. */
+  // Found from the ticket only, never typed here (the user, 1 Dec); Care 360's own is typed ("care360 are typing it").
+  { key: 'rl_code', label: 'Revive Lab request no', kind: 'rl', width: 150, locked: true },
+  { key: 'trc_given_date', label: 'Revive Lab given', kind: 'date' },
+  { key: 'rl_status', label: 'Revive Lab status', kind: 'text', virtual: true, width: 170 },
   { key: 'standby_given_date', label: 'Standby given', kind: 'date' },
   { key: 'standby_days', label: 'Standby days', kind: 'number' },
-  { key: 'pi_no', label: 'PI no', kind: 'text', width: 130 },
+  { key: 'pi_no', label: 'PI no', kind: 'proc', width: 130 },
   { key: 'pi_date', label: 'PI date', kind: 'date' },
   { key: 'pi_tat', label: 'PI TAT', kind: 'number' },
-  { key: 'pr_no', label: 'PR no', kind: 'text', width: 130 },
+  { key: 'pr_no', label: 'PR no', kind: 'proc', width: 130 },
   { key: 'pr_date', label: 'PR date', kind: 'date' },
   { key: 'pr_conversion_days', label: 'PR conversion days', kind: 'number' },
   { key: 'pr_remark', label: 'PR purchase remark', kind: 'text', width: 260 },
@@ -44,7 +49,7 @@ export const MEETING_FIELDS = [
      so the column reads at a glance down a filtered grid. */
   { key: 'pr_status', label: 'PR status', kind: 'select', options: ['Cancelled', 'Clarification', 'Hold'],
     tones: { Cancelled: 'bad', Clarification: 'info', Hold: 'warn' } },
-  { key: 'po_no', label: 'PO no', kind: 'text', width: 130 },
+  { key: 'po_no', label: 'PO no', kind: 'proc', width: 130 },
   { key: 'po_date', label: 'PO date', kind: 'date' },
   { key: 'purchase_delay_days', label: 'Purchase delay days', kind: 'number' },
   { key: 'vendor_name', label: 'Vendor', kind: 'text', width: 200 },
@@ -104,10 +109,10 @@ export const UP_FIELDS = [
 /** Care 360's and Private Service's one column (the user, 27 Nov), as in their Ticket Master (0094). */
 export const CARE_STATUSES = ['Completed', 'Customer', 'Cyrix', 'Purchase', 'Revive Lab', 'Under Observation',
   // From the team's Pending Call - Master "Pending From" (the user, 28 Nov).
-  'RBER', 'OEM', 'Warranty', 'In Transit', 'Local Purchase / Service'];
+  'RBER', 'OEM', 'Warranty', 'In Transit', 'Local Purchase / Service', 'Software'];
 export const CARE_TONES = {
   Completed: 'good', Customer: 'warn', Cyrix: 'bad', Purchase: 'violet', 'Revive Lab': 'magenta', 'Under Observation': 'info',
-  RBER: 'orange', OEM: 'blue', Warranty: 'teal', 'In Transit': 'gold', 'Local Purchase / Service': 'slate',
+  RBER: 'orange', OEM: 'blue', Warranty: 'teal', 'In Transit': 'gold', 'Local Purchase / Service': 'slate', Software: 'pink',
 };
 export const CARE_STATUS_HEADING = 'Ticket Status - Pending/Completed';
 export const CARE_FIELDS = [
@@ -116,6 +121,8 @@ export const CARE_FIELDS = [
   { key: 'ticket_status', label: CARE_STATUS_HEADING, kind: 'select', primary: true, width: 200, options: CARE_STATUSES,
     // One colour each (the user, 27 Nov: "make unique status colors").
     tones: CARE_TONES },
+  // The Revive Lab ticket against the call; a press shows its summary and history (the user, 1 Dec; 0100).
+  { key: 'rl_code', label: 'Revive Lab ticket', kind: 'rl', width: 150 },
   // The Pending Call - Master's columns after Pending From (the user, 28 Nov), with the two dates asked for.
   { key: 'edc', label: 'Expected call closing date', kind: 'date' },
   { key: 'pr_no', label: 'PR No', kind: 'text', width: 130 },
@@ -138,7 +145,7 @@ export const ALL_FIELDS = [...MEETING_FIELDS, ...UP_FIELDS.filter((u) => !MEETIN
 
 /** What is read for a contract: its own fields, and the row's bookkeeping. */
 const selectFor = (state) => ['state', 'ticket', 'closed_on', 'updated_at', 'legacy_values']
-  .concat(fieldsFor(state).map((f) => f.key))
+  .concat(fieldsFor(state).filter((f) => !f.virtual).map((f) => f.key))
   .join(',');
 
 /**
@@ -212,6 +219,21 @@ export async function loadNotes(state, tickets, onStep) {
     for (const row of rows) if (wanted.has(row.ticket)) out.set(row.ticket, row);
   }
   return out;
+}
+
+/** The calls closed since the tracker began, with what was entered on them (the user, 3 Dec). View only. */
+export async function loadClosed(state) {
+  if (!supabase) return [];
+  const out = [];
+  for (let i = 0; ; i += 1) {
+    const { data, error } = await supabase.from('meeting_note').select(selectFor(state))
+      .eq('state', state).not('closed_on', 'is', null)
+      .order('closed_on', { ascending: false }).order('ticket')
+      .range(i * PAGE, i * PAGE + PAGE - 1);
+    if (error) throw error;
+    out.push(...data);
+    if (data.length < PAGE) return out;
+  }
 }
 
 /**
@@ -382,6 +404,10 @@ const today = () => {
  * took, and until then it is how long it has been waiting.
  */
 export const COMPUTED = {
+  // From the call's Revive Lab request (0102); a date typed before it stays where there is none (the user, 1 Dec).
+  trc_given_date: (n) => n.rl_given ?? n.trc_given_date ?? null,
+  rl_status: (n) => n.rl_status_label ?? null,
+
   standby_days: (n, now) => daysBetween(now, n.standby_given_date),
 
   pi_tat: (n, now) => {
@@ -393,6 +419,70 @@ export const COMPUTED = {
 
   purchase_delay_days: (n, now) => daysBetween(now, n.po_date),
 };
+
+/** Each call's Revive Lab requests (0102), by the code typed against it or else by its ticket: codes and dates. */
+// The BEMMP state whose Revive Lab requests a tracker looks up by ticket (the user, 1 Dec: "first check bemmp kl").
+const RL_STATE = { kl: 'Kerala', up: 'Uttar Pradesh' };
+
+export async function loadRlLinks(state) {
+  if (!supabase) return { byCode: new Map(), byTicket: new Map() };
+  const { data, error } = await supabase.rpc('rl_links');
+  if (error) throw error;
+  const byCode = new Map(); const byTicket = new Map();
+  for (const x of data ?? []) {
+    byCode.set(x.code, x);
+    if (x.t && x.bemmp && x.s === RL_STATE[state]) byTicket.set(x.t, [...(byTicket.get(x.t) ?? []), x]);
+  }
+  return { byCode, byTicket };
+}
+
+/*
+ * Procurement's PI / PR / PO against each ticket (0106; the user, 3 Dec). `procFill` gives a call's blanks; the
+ * numbers it knows are kept here so a press on one opens its popup.
+ */
+const PROC = new Map();
+export const PROC_KEYS = ['pi_no', 'pi_date', 'pr_no', 'pr_date', 'po_no', 'po_date', 'vendor_name'];
+export const procEntry = (no) => PROC.get(String(no ?? '').trim().toUpperCase()) ?? null;
+export async function loadProcLinks(state) {
+  if (!supabase) return new Map();
+  const { data, error } = await supabase.rpc('tracker_proc_links', { p_state: state });
+  if (error) throw error;
+  const byTicket = new Map();
+  for (const x of data ?? []) {
+    byTicket.set(x.t, [...(byTicket.get(x.t) ?? []), x]);
+    if (x.pi) PROC.set(x.pi.toUpperCase(), x);
+    if (x.pr?.no) PROC.set(String(x.pr.no), x);
+    if (x.po?.no) PROC.set(String(x.po.no), x);
+  }
+  return byTicket;
+}
+const day10 = (v) => (v ? String(v).slice(0, 10) : null);
+const join = (xs) => [...new Set(xs.filter(Boolean).map(String))].join(', ') || null;
+const first = (xs) => xs.filter(Boolean).sort()[0] ?? null;
+/** The values Procurement has for one call, for the fields left blank. */
+export function procFill(links, ticket, note) {
+  const found = links.get(String(ticket ?? '').trim().toUpperCase());
+  if (!found?.length) return null;
+  const got = {
+    pi_no: join(found.map((x) => x.pi)), pi_date: first(found.map((x) => x.pi_date)),
+    pr_no: join(found.map((x) => x.pr?.no)), pr_date: first(found.map((x) => day10(x.pr?.at))),
+    po_no: join(found.map((x) => x.po?.no)), po_date: first(found.map((x) => day10(x.po?.at))),
+    vendor_name: join(found.map((x) => x.po?.vendor)),
+  };
+  const out = {};
+  for (const k of PROC_KEYS) if ((note?.[k] == null || note[k] === '') && got[k]) out[k] = got[k];
+  return out;
+}
+
+/** One call's Revive Lab fields: the codes (typed, else found), the first given and, once all are back, the last return. */
+export function rlFor(links, ticket, typed) {
+  const codes = typed ? String(typed).split(/\s*,\s*/).filter(Boolean) : [];
+  const found = codes.length ? codes.map((c) => links.byCode.get(c)).filter(Boolean) : links.byTicket.get(String(ticket ?? '').trim().toUpperCase()) ?? [];
+  if (!found.length) return null;
+  const given = found.map((x) => x.given).filter(Boolean).sort()[0] ?? null;
+  const back = found.every((x) => x.back) ? found.map((x) => x.back).sort().at(-1) : null;
+  return { codes: codes.length ? codes : found.map((x) => x.code), given, back, found };
+}
 
 /** True for the columns nobody types into. */
 export const isComputed = (key) => Object.hasOwn(COMPUTED, key);

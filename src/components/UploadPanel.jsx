@@ -299,8 +299,16 @@ export default function UploadPanel({
                     </div>
                   ) : (
                     <>
+                      {isConfigured() && pub && !canShare ? (
+                        /* Shared and current: one line — tickets, file, who, when (the user, 3 Dec: "same row … time repeating"). */
+                        <div className="upload-sub">
+                          <span className="shared-dot" aria-hidden="true" />
+                          {`${pub.rows.toLocaleString()} tickets · ${pub.filename ?? 'shared export'} · `}<span className="shared-who">{`${sharedBy(pub).replace(/^ by /, '').replace(/^ with the team$/, 'Shared')} · ${ago(pub.uploaded_at)}`}</span>
+                        </div>
+                      ) : (
                       <div className="upload-sub">
-                        {up
+                        {/* The newest copy: the team's when it is newer than this browser's (the user, 3 Dec). */}
+                        {up && !(pub && new Date(pub.uploaded_at) > new Date(up.uploadedAt))
                           ? `${up.rows.toLocaleString()} tickets · ${up.filename} · ${ago(up.uploadedAt)}`
                           : (pub
                             ? `${pub.rows.toLocaleString()} tickets · ${pub.filename ?? 'shared export'} · ${ago(pub.uploaded_at)}`
@@ -308,7 +316,8 @@ export default function UploadPanel({
                               ? `${server.rows.toLocaleString()} tickets · built on the server`
                               : `Expects ${s.file}`))}
                       </div>
-                      {isConfigured() && (up || pub) && (
+                      )}
+                      {isConfigured() && (up || pub) && canShare && (
                         <div className={`share-state${canShare ? ' is-local' : ''}`}>
                           {canShare
                             ? (pub
@@ -322,9 +331,9 @@ export default function UploadPanel({
                           {assetBusy === s.id
                             ? 'Reading the asset master…'
                             : assetRows[s.id]
-                              ? `Assets ${assetRows[s.id].rows.toLocaleString()} · ${Object.entries(assetRows[s.id].categories ?? {})
-                                .filter(([k]) => k === 'AMC' || k === 'CAMC').map(([k, v]) => `${k} ${v.toLocaleString()}`).join(' · ')}`
-                                + ` · ${assetRows[s.id].uploaded_by_name ? `${assetRows[s.id].uploaded_by_name}${assetRows[s.id].uploaded_by_code ? ` (${assetRows[s.id].uploaded_by_code})` : ''} · ` : ''}${ago(assetRows[s.id].uploaded_at)}`
+                              ? (<>{`Assets ${assetRows[s.id].rows.toLocaleString()} · ${Object.entries(assetRows[s.id].categories ?? {})
+                                .filter(([k]) => k === 'AMC' || k === 'CAMC').map(([k, v]) => `${k} ${v.toLocaleString()}`).join(' · ')} · `}
+                                <span className="shared-who">{`${assetRows[s.id].uploaded_by_name ? `${assetRows[s.id].uploaded_by_name}${assetRows[s.id].uploaded_by_code ? ` (${assetRows[s.id].uploaded_by_code})` : ''} · ` : ''}${ago(assetRows[s.id].uploaded_at)}`}</span></>)
                               : 'No asset master'}
                         </div>
                       )}

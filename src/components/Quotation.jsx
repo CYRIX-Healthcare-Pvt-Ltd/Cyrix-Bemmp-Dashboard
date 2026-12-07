@@ -11,6 +11,7 @@ import {
   STEPS, stepOf, isCamc, roleOfStep, ACTIONS, TAT_STEPS, NO_ACCEPT, clockOf, spanText, dayText, whenText, todayIst,
   periodRange, money, withTax, person, nextQtn, releaseQtn, loadQuotes, loadTlApproved, saveQuote, deleteQuote, loadMyReportees, loadTemplates, deleteTemplate, templateBlob, saveTemplate, templateName, templateArt,
   loadBarcodeCounts, loadBarcodeHistory,
+  attachSigned,
 } from '../data/quotation.js';
 import { nameBoxes } from '../data/quoteAi.js';
 import { autoYellow, colKind, yearSum, markWorked,markYellow, readYellow,readTerms, readTermSections, fillYellow, startValue, clientFrom, totalsOf, itemsOf, fromRequest, rolesOf, oneBoxPerCell, typedBox } from '../data/yellowDoc.js';
@@ -1497,14 +1498,22 @@ function matchQuotes(r) {
   const quotes = files.filter((f) => f.kind === 'quote');
   const signed = files.filter((f) => f.kind === 'signed');
   const used = new Set();
-  const cards = quotes.map((q) => {
-    const same = q.sha256 && signed.find((s) => s.sha256 === q.sha256);
-    if (same) { used.add(same.path); return { q, s: same, state: 'same' }; }
+  // Revisions share the QTN number (QTN067 … -27 and -27-1), so a signed copy goes to the quotation the request is on
+  // (quote_file), then to the newest, never to an older revision first (QR-244, the user, 2 Dec).
+  const rank = (q) => (q.path === r.quote_file ? -1e15 : -Date.parse(q.at ?? 0) || 0);
+  const byPick = [...quotes].sort((x, y) => rank(x) - rank(y));
+  const made = new Map(byPick.map((q) => {
+    const same = q.sha256 && signed.find((s) => !used.has(s.path) && s.sha256 === q.sha256);
+    if (same) { used.add(same.path); return [q, { q, s: same, state: 'same' }]; }
+    return [q, null];
+  }));
+  for (const q of byPick) {
+    if (made.get(q)) continue;
     const k = qtnKey(q.qtn_no);
     const hit = k && signed.find((s) => !used.has(s.path) && qtnKey(s.qtn_no) === k);
-    if (hit) { used.add(hit.path); return { q, s: hit, state: 'signed' }; }
-    return { q, s: null, state: null };
-  });
+    if (hit) { used.add(hit.path); made.set(q, { q, s: hit, state: 'signed' }); } else made.set(q, { q, s: null, state: null });
+  }
+  const cards = quotes.map((q) => made.get(q));
   const left = signed.filter((s) => !used.has(s.path));
   const open = cards.filter((c) => !c.state);
   for (const c of open) {
@@ -1861,11 +1870,11 @@ function Todo({ me, list, targets, now, onOpen, onDone, sub }) {
   useEffect(() => { setOnly(''); setSel(new Set()); }, [sub]);
   const pool = list;
   const steps = useMemo(() => {
-    const m = new Map(); for (const r of pool) m.set(r.step, (m.get(r.step) ?? 0) + 1);
+    const m = new Map(); for (const r of pool) m.set(chipOf(r), (m.get(chipOf(r)) ?? 0) + 1);
     return [...m.entries()].sort((a, b) => b[1] - a[1]);
   }, [pool]);
   const step = steps.some(([k]) => k === only) ? only : '';
-  const sorted = useMemo(() => [...pool].filter((r) => !step || r.step === step).sort((a, b) => {
+  const sorted = useMemo(() => [...pool].filter((r) => !step || chipOf(r) === step).sort((a, b) => {
     const ca = clockOf(a, targets, now); const cb = clockOf(b, targets, now);
     return (cb?.secs ?? 0) - (ca?.secs ?? 0);
   }), [pool, targets, now, step]);
@@ -1890,8 +1899,8 @@ function Todo({ me, list, targets, now, onOpen, onDone, sub }) {
         <div className="qt-chips" role="tablist" aria-label="Step">
           <button type="button" role="tab" className="qt-step-chip" aria-selected={!step} onClick={() => { setOnly(''); stop(); }}>All <b>{pool.length}</b></button>
           {steps.map(([k, n]) => (
-            <button key={k} type="button" role="tab" className="qt-step-chip" data-role={roleOfStep(k) ?? undefined} aria-selected={step === k}
-                    onClick={() => { setOnly(k); stop(); }}>{stepOf(k).label} <b>{n}</b></button>
+            <button key={k} type="button" role="tab" className="qt-step-chip" data-role={roleOfStep(k === 'po_done' ? 'purchase_dispatch' : k) ?? undefined} aria-selected={step === k}
+                    onClick={() => { setOnly(k); stop(); }}>{k === 'po_done' ? 'PO done · Pending dispatch' : stepOf(k).label} <b>{n}</b></button>
           ))}
         </div>
       )}
@@ -2018,6 +2027,9 @@ const SORTS = [
   { value: 'new', label: 'Newest first' }, { value: 'old', label: 'Oldest first' }, { value: 'wait', label: 'Waiting longest' },
 ];
 
+/** A step chip; a saved PO not yet sent is its own (the user, 3 Dec). */
+const chipOf = (r) => (r.step === 'purchase_dispatch' && r.po_no && !r.track_no ? 'po_done' : r.step);
+
 function Requests({ list, targets, now, onOpen, show, viewPick, myRole, allTime }) {
   const [q, setQ] = useState('');
   const [wide, setWide] = useState(null);
@@ -2041,9 +2053,12 @@ function Requests({ list, targets, now, onOpen, show, viewPick, myRole, allTime 
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [base]);
   const steps = useMemo(() => {
-    const m = new Map(); for (const r of base) m.set(r.step, (m.get(r.step) ?? 0) + 1);
+    // Only the steps of the role picked (the user, 3 Dec: Purchase chosen, every step still listed).
+    const m = new Map(); for (const r of base) if (!role || (!r.done && roleOf(r) === role)) m.set(r.step, (m.get(r.step) ?? 0) + 1);
     return [{ value: '', label: 'Every step' }, ...[...m.entries()].map(([k, n]) => ({ value: k, label: `${stepOf(k).label} · ${n}` }))];
-  }, [base]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [base, role]);
+  useEffect(() => { if (step && !steps.some((x) => x.value === step)) setStep(''); }, [steps, step]);
   const shown = useMemo(() => {
     const out = base.filter((r) => (!step || r.step === step) && (!role || (!r.done && roleOf(r) === role)) && (!q || matches(r, q))
     );
@@ -2051,6 +2066,13 @@ function Requests({ list, targets, now, onOpen, show, viewPick, myRole, allTime 
     else if (sort === 'old') out.sort((a, b) => a.created_at.localeCompare(b.created_at));
     else if (sort === 'wait') out.sort((a, b) => (clockOf(b, targets, now)?.secs ?? -1) - (clockOf(a, targets, now)?.secs ?? -1));
     else out.sort((a, b) => b.created_at.localeCompare(a.created_at));
+    // The request whose number was typed comes first (the user, 3 Dec: "203 searched why not coming first?").
+    const t = q.trim().toUpperCase().replace(/\s+/g, '');
+    if (t) {
+      const rank = (r) => { const n = [r.no, r.ref_no].filter(Boolean).map((x) => String(x).toUpperCase());
+        return n.some((x) => x === t || x.replace(/^[A-Z]+-/, '') === t.replace(/^[A-Z]+-?/, '')) ? 0 : n.some((x) => x.includes(t)) ? 1 : 2; };
+      out.sort((a, b) => rank(a) - rank(b));
+    }
     return out;
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [base, step, role, q, sort, targets, now]);
@@ -2132,6 +2154,7 @@ function RequestSheet({ id, preset, me, targets, now, onClose, onChanged, onFini
               {r.mine && <Facts r={r} now={now} />}
               <Quotes r={r} onlyPicked={me.role === 'engineer'} />
               <QuoteBlock r={r} me={me} />
+              <AttachSigned r={r} me={me} onDone={changed} />
               {(r.track_photo || r.return_track_photo) && (
                 <section className="mt-card-block">
                   <span className="mt-block-label">Slips</span>
@@ -2593,12 +2616,20 @@ function useSend(r, onDone) {
   return { go, box, err, show, at, need };
 }
 
-function Choice({ options, value, onChange }) {
+function Choice({ options, value, onChange, main }) {
+  const big = (list) => list.map(([id, label, tone, role]) => (
+    <button key={id} type="button" className="pm-choice" data-tone={tone ?? 'good'} data-role={role} aria-pressed={value === id} onClick={() => onChange(id)}>{label}</button>
+  ));
+  if (!main) return <div className="qt-choices" role="tablist">{big(options)}</div>;
+  // Main ways big on top (an odd first one full width), the rest a small row under them.
   return (
-    <div className="qt-choices" role="tablist">
-      {options.map(([id, label, tone, role]) => (
-        <button key={id} type="button" className="pm-choice" data-tone={tone ?? 'good'} data-role={role} aria-pressed={value === id} onClick={() => onChange(id)}>{label}</button>
-      ))}
+    <div className="qt-choice-a" role="tablist">
+      <div className={`qt-choice-main${main.length % 2 ? ' is-odd' : ''}`}>{big(main)}</div>
+      <div className="qt-choice-side">
+        {options.map(([id, label, tone, role]) => (
+          <button key={id} type="button" className="qt-side-choice" data-tone={tone ?? 'good'} data-role={role} aria-pressed={value === id} onClick={() => onChange(id)}>{label}</button>
+        ))}
+      </div>
     </div>
   );
 }
@@ -2701,7 +2732,7 @@ function CoordInitial({ r, onDone }) {
   const pick = (c) => { set('contract', c); setA(c === 'CAMC' ? 'camc_pr' : (x) => (x === 'camc_pr' || x === 'itr' ? 'to_purchase' : x)); };
   const p = { action: a, note: v.note, item_code: v.item_code, vendor: v.vendor, rate: v.rate === '' ? null : Number(v.rate), tax: v.tax === '' ? null : Number(v.tax), ...(both ? { contract: v.contract } : {}), ...(a === 'close' ? { pr_no: v.pr_no, pr_date: v.pr_date } : {}), ...(a === 'itr' ? { itr_no: v.itr_no, itr_date: v.itr_date, approved_qty: Number(v.approved_qty) } : {}) };
   // Remarks on every action (the user, 19 Nov; 0074).
-  const needContract = () => s.need([[!both || v.contract, 'Choose the contract.'], [a === 'to_purchase' || a === 'itr' || v.note, 'Write the remarks.']]); // Send to Purchase: remarks optional (the user, 25 Nov; 0089).
+  const needContract = () => s.need([[!both || v.contract, 'Choose the contract.'], [a === 'to_purchase' || a === 'itr' || a === 'to_quote' || v.note, 'Write the remarks.']]); // Send to Purchase: remarks optional (the user, 25 Nov; 0089).
   return (
     <>
       {both && (
@@ -2710,9 +2741,11 @@ function CoordInitial({ r, onDone }) {
         </Field>
       )}
       <div className={both && !v.contract ? 'qt-faded' : undefined}>
-      <Choice value={a} onChange={setA} options={camc
-        ? [['camc_pr', 'Send to PR', 'good', 'coordinator'], ['itr', 'From stock - ITR', 'good', 'coordinator'], ['hold', 'Hold', 'good', 'coordinator'], ['ask_tl', 'Clarify with Team Lead', 'good', 'team_lead'], ['close', 'Close', 'bad']]
-        : [['to_purchase', 'Ask Purchase for rates', 'good', 'purchase'], ['sap', 'SAP rate', 'good', 'coordinator'], ['hold', 'Hold', 'good', 'coordinator'], ['ask_tl', 'Clarify with Team Lead', 'good', 'team_lead'], ['close', 'Close', 'bad']]} />
+      {/* Ways forward big on top, side actions small below (the user, 1 Dec: option A). */}
+      <Choice value={a} onChange={setA} main={camc
+        ? [['camc_pr', 'Send to PR', 'good', 'coordinator'], ['itr', 'From stock - ITR', 'good', 'coordinator']]
+        : [['to_purchase', 'Ask Purchase for rates', 'good', 'purchase'], ['sap', 'SAP rate', 'good', 'coordinator'], ['to_quote', 'Create quotation', 'good', 'engineer']]}
+        options={[['hold', 'Hold', 'good', 'coordinator'], ['ask_tl', 'Clarify with Team Lead', 'good', 'team_lead'], ['close', 'Close', 'bad']]} />
       </div>
       {a === 'sap' && (
         <div className="qt-grid qt-sap">
@@ -2747,6 +2780,7 @@ function CoordInitial({ r, onDone }) {
       {a === 'hold' && <button type="button" data-role="coordinator" className="mt-go" onClick={() => needContract() && s.go(`Put ${r.no} on hold?`, [v.note], 'Hold', p, `${r.no} is on hold.`)}>Hold</button>}
       {a === 'itr' && <button type="button" data-role="coordinator" className="mt-go" onClick={() => needContract() && s.need([[v.itr_no, 'Write the ITR no.'], [v.itr_date, 'Choose the ITR date.'], [v.item_code, 'Write the item code.'], [Number(v.approved_qty) > 0, 'Write the approved qty.']]) && s.go(`Complete ${r.no} from stock?`, [`ITR ${v.itr_no} · ${dayText(v.itr_date)}`, `Item ${v.item_code} × ${v.approved_qty}`, v.note], 'Complete', p, `${r.no} completed from stock.`)}>Complete from stock</button>}
       {a === 'camc_pr' && <button type="button" data-role="coordinator" className="mt-go" onClick={() => needContract() && s.go(`Send ${r.no} to PR?`, ['CAMC: no pricing, straight to PR.'], 'Send to PR', p, `${r.no} is at PR.`)}>Send to PR</button>}
+      {a === 'to_quote' && <button type="button" data-role="engineer" className="mt-go" onClick={() => needContract() && s.go(`Create the quotation for ${r.no}?`, ['Purchase rates skipped.'], 'Create quotation', p, `${r.no} is at Quotation.`)}>Create quotation</button>}
       {a === 'to_purchase' && <button type="button" data-role="purchase" className="mt-go" onClick={() => needContract() && s.go(`Send ${r.no} to Purchase?`, ['Purchase gives the rates.'], 'Send', p, `${r.no} sent to Purchase.`)}>Send to Purchase</button>}
       {a === 'ask_tl' && <button type="button" data-role="team_lead" className="mt-go" onClick={() => s.need([[!both || v.contract, 'Choose the contract.'], [v.note, 'Write the question.']]) && s.go(`Clarify ${r.no} with the Team Lead?`, [r.team_lead_name, v.note], 'Send', p, `Sent to ${r.team_lead_name ?? 'the Team Lead'}.`)}>Clarify with Team Lead</button>}
       {a === 'close' && <button type="button" className="mt-go qt-btn-bad" onClick={() => s.need([...(both ? [[v.contract, 'Choose the contract.']] : []), [v.note, 'Write the reason.']]) && s.go(`Close ${r.no}?`, [person(r.engineer_name, r.engineer_code), [both && v.contract, v.pr_no && `PR ${v.pr_no}`, v.pr_date && dayText(v.pr_date)].filter(Boolean).join(' · ') || null, v.note], 'Close', p, `${r.no} closed.`, 'bad')}>Close the request</button>}
@@ -2980,6 +3014,35 @@ function CoordQuote({ r, onDone, again = false }) {
       <Err text={s.err} at={s.at} />
       {s.box}
     </>
+  );
+}
+
+/** The signed quotation, attached by the engineer at any step until the request closes (0105; QR-242, 2 Dec). */
+function AttachSigned({ r, me, onDone }) {
+  const [files, setFiles] = useState([]);
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, show, clear, at] = useErr();
+  const mine = me.id === r.engineer_id || me.id === r.team_lead_id || me.admin;
+  if (!mine || r.done || !r.quote_file || r.quote_ok !== true || r.quote_signed || ['eng_quote', 'receipt', 'observation'].includes(r.step)) return null;
+  if (!open) return <button type="button" data-role="engineer" className="mt-btn qt-attach-signed" onClick={() => setOpen(true)}><Icon d={I.pen} size={15} />Attach signed quotation</button>;
+  const save = async () => {
+    if (!files.length) { show('Attach the signed quotation.'); return; }
+    clear(); setBusy(true);
+    try { await attachSigned(r.id, files.map(({ date, ...f }) => f)); setOpen(false); setFiles([]); onDone('Signed quotation attached.'); }
+    catch (e) { show(e.message); }
+    setBusy(false);
+  };
+  return (
+    <section className="mt-card-block">
+      <span className="mt-block-label">Signed quotation</span>
+      <QuoteAdd folder={r.id} files={files} onChange={setFiles} signed />
+      <div className="qt-attach-row">
+        <button type="button" className="mt-btn" onClick={() => { setOpen(false); setFiles([]); clear(); }}>Cancel</button>
+        <button type="button" data-role="engineer" className="mt-go" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Attach'}</button>
+      </div>
+      <Err text={err} at={at} />
+    </section>
   );
 }
 
@@ -3719,65 +3782,197 @@ function perfOf(ids, events, list, targets, opts = {}) {
     donePct: passed + pending.length ? Math.round((passed / (passed + pending.length)) * 100) : null,
     onTime: n ? Math.round((ok / n) * 100) : null, ok, n, rows,
     byStatus: [...byStatus.entries()].sort((a, b) => b[1].n - a[1].n),
+    byWho: (() => { const m = new Map(); for (const r of pending) { const w = STEPS[r.step]?.who ?? 'Other'; m.set(w, (m.get(w) ?? 0) + 1); }
+      const order = ['Engineer', 'Team Lead', 'Coordinator', 'Purchase', 'PV']; return [...m.entries()].sort((x, y) => ((order.indexOf(x[0]) + 1) || 99) - ((order.indexOf(y[0]) + 1) || 99)); })(),
+    // Role by role (the user, 3 Dec): requests their stages handled, done, waiting with them now, average pick-up and work time, on time.
+    byRole: (() => {
+      const m = new Map(); const get = (w) => m.get(w) ?? m.set(w, { who: w, done: new Set(), open: new Set(), acc: 0, accN: 0, pro: 0, proN: 0, ok: 0, n: 0 }).get(w);
+      for (const e of evs) { if (!TAT_STEPS.includes(e.step) || (opts.role && roleOfStep(e.step) !== opts.role)) continue; if (e.to_step && e.to_step !== e.step) get(STEPS[e.step]?.who ?? '—').done.add(e.request_id); }
+      for (const r of pending) { const w = STEPS[r.step]?.who; if (w) get(w).open.add(r.id); }
+      for (const s of rows) { const g = get(STEPS[s.step]?.who ?? '—'); g.acc += s.acc; g.accN += s.accN; g.pro += s.pro; g.proN += s.proN; g.ok += s.accOk + s.proOk; g.n += s.accN + s.proN; }
+      const order = ['Engineer', 'Team Lead', 'Coordinator', 'Purchase', 'PV'];
+      return [...m.values()].sort((x, y) => (order.indexOf(x.who) + 99 * (order.indexOf(x.who) < 0)) - (order.indexOf(y.who) + 99 * (order.indexOf(y.who) < 0)));
+    })(),
   };
 }
 
 const pctTone = (p) => (p == null ? undefined : p >= 90 ? 'good' : p >= 70 ? 'warn' : 'bad');
 
 /** Average accept and process at each stage against the target: one bar each, the target a line across. */
-function TatGraph({ rows, targets }) {
-  const items = rows.map((s) => {
-    const t = targets[s.step] ?? {};
-    const acc = s.accN ? s.acc / s.accN : null; const pro = s.proN ? s.pro / s.proN : null;
-    const ta = Number(t.accept_h) * 3600 || null; const tp = Number(t.process_h) * 3600 || null;
-    return { s, acc, pro, ta, tp, max: Math.max(acc ?? 0, pro ?? 0, ta ?? 0, tp ?? 0) * 1.1 || 1 };
-  });
-  const Bar = ({ v, t, max, label }) => (
-    <span className="qt-graph-bar" data-late={v != null && t && v > t ? 'true' : undefined}>
-      <span className="qt-graph-k">{label}</span>
-      <span className="qt-graph-track">
-        {v != null && <i style={{ width: `${Math.max(1.5, (v / max) * 100)}%` }} />}
-        {t && <em style={{ left: `${(t / max) * 100}%` }} title={`Target ${spanText(t)}`} />}
-      </span>
-      <span className="qt-graph-v">{v == null ? '—' : spanText(v)}</span>
-    </span>
-  );
+/** Columns with the roles along the bottom and a small count axis on the left (the user, 3 Dec: pending by role). */
+function VBars({ cols, ticks }) {
+  const end = ticks[ticks.length - 1] || 1;
   return (
-    <div className="qt-graph">
-      {items.map(({ s, acc, pro, ta, tp, max }) => (
-        <div key={s.step} className="qt-graph-row" data-tone={STEPS[s.step].tone}>
-          <span className="qt-graph-name">{workOf(s.step)}<small>{s.done} done · target {spanText(ta)} · {spanText(tp)}</small></span>
-          <Bar v={acc} t={ta} max={max} label="Accept" />
-          <Bar v={pro} t={tp} max={max} label="Process" />
-        </div>
-      ))}
-      <p className="qt-graph-key"><i /> on time <i data-late="true" /> past target <em /> target</p>
+    <div className="qt-vb">
+      <div className="qt-vb-axis">{[...ticks].reverse().map((t) => <small key={t} style={{ bottom: `${(t / end) * 100}%` }}>{t}</small>)}</div>
+      <div className="qt-vb-plot">
+        {ticks.map((t) => <i key={t} className="qt-vb-grid" style={{ bottom: `${(t / end) * 100}%` }} />)}
+        {cols.map((c) => (
+          <div key={c.key} className="qt-vb-col" data-tone={c.tone}>
+            <b style={{ height: `${Math.max(c.v > 0 ? 2 : 0, (c.v / end) * 100)}%` }}><span>{c.v}</span></b>
+          </div>
+        ))}
+      </div>
+      <span />
+      <div className="qt-vb-labels">{cols.map((c) => <span key={c.key}>{c.label}</span>)}</div>
     </div>
   );
 }
 
-function Dashboard({ me, list, targets, period, setPeriod, onToast, onGo }) {
-  const [events, setEvents] = useState(null);
+const niceTicks = (m) => { if (m <= 4) return Array.from({ length: m + 1 }, (_, i) => i); const step = [1, 2, 5, 10, 20, 25, 50, 100].find((x) => m / x <= 5) ?? Math.ceil(m / 5); const out = []; for (let t = 0; t <= m; t += step) out.push(t); if (out[out.length - 1] < m) out.push(out[out.length - 1] + step); return out; };
+
+/** Role by role first (the user, 3 Dec): requests, completed, pending, average pick-up and work time, % on time. */
+function RoleTat({ roles, onPick }) {
+  if (!roles?.length) return null;
+  // People are compared with each other, not with a target (the user, 3 Dec: the targets were never agreed): beside each
+  // time, how it stands against the average of everybody in the list — green faster, red slower.
+  const people = roles.some((g) => g.name);
+  const sum = (k) => roles.reduce((a, g) => a + g[k], 0);
+  const avgAcc = sum('accN') ? sum('acc') / sum('accN') : null; const avgPro = sum('proN') ? sum('pro') / sum('proN') : null;
+  return (
+    <div className="qt-role-wrap">
+      <table className="qt-role">
+        <thead><tr><th>{people ? 'Person' : 'Role'}</th><th>Requests</th><th>Completed</th><th>Pending</th><th>Accepted in</th><th>Finished in</th><th>Total</th></tr></thead>
+        <tbody>
+          {roles.map((g) => {
+            const all = new Set([...g.done, ...g.open]).size;
+            const tone = Object.values(STEPS).find((x) => x.who === g.who)?.tone;
+            const acc = g.accN ? g.acc / g.accN : null; const pro = g.proN ? g.pro / g.proN : null;
+            return (
+              <tr key={g.id ?? g.who} className={onPick ? 'is-link' : undefined} onClick={onPick ? () => onPick(g.who) : undefined}>
+                <td>{g.name ? <span className="qt-role-name">{g.name}<small>{g.code}</small></span> : <span className="qt-hb-who" data-tone={tone}>{g.who}</span>}</td>
+                <td>{all}</td><td>{g.done.size}</td><td>{g.open.size}</td>
+                <td>{acc == null ? '—' : spanText(acc)}</td>
+                <td>{pro == null ? '—' : spanText(pro)}</td>
+                <td className="qt-role-tot">{acc == null && pro == null ? '—' : spanText((acc ?? 0) + (pro ?? 0))}</td>
+              </tr>
+            );
+          })}
+          {people && roles.length > 1 && (
+            <tr className="qt-role-avg"><td>Average</td><td /><td /><td /><td>{avgAcc == null ? '—' : spanText(avgAcc)}</td><td>{avgPro == null ? '—' : spanText(avgPro)}</td><td>{avgAcc == null && avgPro == null ? '—' : spanText((avgAcc ?? 0) + (avgPro ?? 0))}</td></tr>
+          )}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/** A role pressed in the role table (the user, 3 Dec): the same figures person by person, e.g. each coordinator. */
+function RolePeople({ who, staff, events, list, targets, onClose }) {
+  const people = staff.filter((x) => ROLE_NAME[x.role] === who && x.active !== false).map((x) => {
+    const g = perfOf(new Set([x.employee_id]), events, list, targets).byRole.find((r) => r.who === who);
+    return g && { ...g, id: x.employee_id, name: x.name, code: x.ecode };
+  }).filter((g) => g && (g.done.size || g.open.size || g.n)).sort((a, b) => b.done.size - a.done.size);
+  return createPortal(
+    <div className="modal-scrim qt-scrim-top" role="presentation" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="modal mt-modal qt-role-modal" role="dialog" aria-label={who}>
+        <div className="modal-head"><h2>{who}</h2></div>
+        <div className="modal-body">
+          {!people.length ? <p className="empty-inline">Nothing in this period.</p> : <RoleTat roles={people} />}
+        </div>
+        <div className="modal-foot"><button type="button" className="mt-btn" onClick={onClose}>Close</button></div>
+      </div>
+    </div>, document.body);
+}
+
+/** A stage pressed (the user, 3 Dec): who did that stage, how many, and their times. */
+function StagePeople({ step, staff, events, list, targets, onClose }) {
+  const who = STEPS[step]?.who;
+  const people = staff.filter((x) => ROLE_NAME[x.role] === who && x.active !== false).map((x) => {
+    const s = perfOf(new Set([x.employee_id]), events, list, targets).rows.find((r) => r.step === step);
+    return s && (s.done || s.accN) ? { ...s, id: x.employee_id, name: x.name, code: x.ecode } : null;
+  }).filter(Boolean).sort((a, b) => b.done - a.done);
+  const title = workOf(step);
+  return createPortal(
+    <div className="modal-scrim qt-scrim-top" role="presentation" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="modal mt-modal qt-role-modal" role="dialog" aria-label={title}>
+        <div className="modal-head"><h2>{title}</h2></div>
+        <div className="modal-body">
+          {!people.length ? <p className="empty-inline">Nothing in this period.</p> : (
+            <div className="qt-role-wrap">
+              <table className="qt-role">
+                <thead><tr><th>Person</th><th>Done</th><th>Accepted in</th><th>Finished in</th><th>Total</th></tr></thead>
+                <tbody>
+                  {people.map((g) => (
+                    <tr key={g.id}>
+                      <td><span className="qt-role-name">{g.name}<small>{g.code}</small></span></td>
+                      <td>{g.done}</td>
+                      <td>{g.accN ? spanText(g.acc / g.accN) : '—'}</td><td>{g.proN ? spanText(g.pro / g.proN) : '—'}</td>
+                      <td className="qt-role-tot">{g.accN || g.proN ? spanText((g.accN ? g.acc / g.accN : 0) + (g.proN ? g.pro / g.proN : 0)) : '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+        <div className="modal-foot"><button type="button" className="mt-btn" onClick={onClose}>Close</button></div>
+      </div>
+    </div>, document.body);
+}
+
+/** One line per stage in plain words (the user, 3 Dec): who does it, how long it waited before being picked up and how long the
+ *  work took, each against its target, and the share on time. */
+function StageTat({ rows, targets, onPick }) {
+  return (
+    <ul className="qt-stat">
+      {rows.map((s) => {
+        const t = targets[s.step] ?? {};
+        const ta = Number(t.accept_h) * 3600 || null; const tp = Number(t.process_h) * 3600 || null;
+        const acc = s.accN ? s.acc / s.accN : null; const pro = s.proN ? s.pro / s.proN : null;
+        const n = s.accN + s.proN; const ok = s.accOk + s.proOk; const pc = n ? Math.round((ok / n) * 100) : null;
+        const st = STEPS[s.step] ?? {};
+        const Line = ({ k, v, tg }) => (
+          <span className="qt-stat-line">
+            <span>{k}</span><b>{v == null ? '—' : spanText(v)}</b>
+          </span>
+        );
+        return (
+          <li key={s.step} className={`qt-stat-row${onPick ? ' is-link' : ''}`} onClick={onPick ? () => onPick(s.step) : undefined}>
+            <span className="qt-stat-head">
+              <span className="qt-stat-name">{workOf(s.step)}<small>{st.who && <span className="qt-hb-who" data-tone={st.tone}>{st.who}</span>}{s.done} done</small></span>
+            </span>
+            <Line k="Accepted in" v={acc} tg={ta} />
+            <Line k="Finished in" v={pro} tg={tp} />
+            <span className="qt-stat-line qt-stat-tot"><span>Total</span><b>{acc == null && pro == null ? '—' : spanText((acc ?? 0) + (pro ?? 0))}</b></span>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+function Dashboard({ me, list: listAll, targets, period, setPeriod, onToast, onGo }) {
+  const [eventsAll, setEvents] = useState(null);
   const [staff, setStaff] = useState([]);
   // A team only for those who look after one (the user, 11 Nov): an observer, the team observed; a Team Lead, their engineers. Everybody else sees themselves.
   const teamView = me.role === 'observer' || me.role === 'team_lead';
   const [who, setWho] = useState(teamView && me.role === 'observer' ? 'all' : me.id);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState(null);
+  const [roleOpen, setRoleOpen] = useState(null);
+  const [stageOpen, setStageOpen] = useState(null);
   useEffect(() => { const [f, t] = periodRange(period); setEvents(null); loadEvents(f, t).then(setEvents).catch(() => setEvents([])); }, [period]);
-  useEffect(() => { if (teamView) loadPeople().then((x) => setStaff(x ?? [])).catch(() => {}); }, [teamView]);
+  useEffect(() => { loadPeople().then((x) => setStaff(x ?? [])).catch(() => {}); }, []);
+  // Test logins never show on the dashboard, except to a test login (the user, 3 Dec).
+  const isTest = (code, name) => ['E6666', 'E7777', 'E8888', 'E9999'].includes(String(code ?? '').toUpperCase()) || /-\s*test\b/i.test(name ?? '');
+  const meTest = isTest(staff.find((x) => x.employee_id === me.id)?.ecode, me.name);
+  const testIds = useMemo(() => new Set(staff.filter((x) => isTest(x.ecode, x.name)).map((x) => x.employee_id)), [staff]);
+  const events = useMemo(() => (eventsAll && !meTest ? eventsAll.filter((e) => !testIds.has(e.by)) : eventsAll), [eventsAll, meTest, testIds]);
+  const list = useMemo(() => (meTest ? listAll : listAll.filter((r) => !isTest(r.engineer_code, r.engineer_name))), [listAll, meTest]);
+  const staffShown = useMemo(() => (meTest ? staff : staff.filter((x) => !testIds.has(x.employee_id))), [staff, meTest, testIds]);
   const label = period.id === 'month' ? todayIst().slice(0, 7) : period.id === 'all' ? 'all-time' : `${period.from || 'start'}-to-${period.to || 'today'}`;
   const excel = async () => {
     setBusy(true); setErr(null);
     try { const all = await loadEvents(null, null); await exportAll(list, all, targets, label); onToast('Excel downloaded.'); } catch (e) { setErr(e.message); } finally { setBusy(false); }
   };
   // The team: everybody for a lead; for an observer, the people of the role observed (all roles when none is set).
-  const team = useMemo(() => (!teamView ? [] : staff
+  const team = useMemo(() => (!teamView ? [] : staffShown
     .filter((x) => x.role !== 'observer' && x.active !== false && (me.role === 'team_lead'
       ? x.role === 'engineer' && x.team_lead_id === me.id
       : !me.observes || x.role === me.observes))
     .map((x) => ({ id: x.employee_id, name: x.name, code: x.ecode, role: x.role }))
-    .sort((a, b) => ROLE_ORDER.indexOf(a.role) - ROLE_ORDER.indexOf(b.role) || (a.name ?? '').localeCompare(b.name ?? ''))), [staff, teamView, me]);
+    .sort((a, b) => ROLE_ORDER.indexOf(a.role) - ROLE_ORDER.indexOf(b.role) || (a.name ?? '').localeCompare(b.name ?? ''))), [staffShown, teamView, me]);
   const role = me.role === 'observer' ? me.observes ?? null : null;
   // Localhost only, for testing (the user, 11 Nov): the test coordinator E7777 sees Namitha K V's figures as its own.
   const asId = (w) => (import.meta.env.DEV && w === me.id && me.id === '99f48e76-ec4c-4f63-bd23-b248fcdf3c26' ? '2bcbb69c-bd77-4ff7-8345-6282f6464534' : w);
@@ -3856,9 +4051,10 @@ function Dashboard({ me, list, targets, period, setPeriod, onToast, onGo }) {
           )}
           {p.byStatus.length > 0 && (
             <section className="panel mt-panel">
-              <h3 className="qt-panel-h">Pending by status</h3>
+              <h3 className="qt-panel-h">Pending by role</h3>
+              {(() => { const tk = niceTicks(Math.max(...p.byWho.map(([, n]) => n))); return (
+                <VBars cols={p.byWho.map(([w, n]) => ({ key: w, label: w, v: n, tone: Object.values(STEPS).find((x) => x.who === w)?.tone }))} ticks={tk} />); })()}
               <div className="qt-dash-chips">
-                {p.byStatus.map(([k, v]) => <span key={k} className="qt-dash-chip" data-tone={v.tone}>{k}<b>{v.n}</b></span>)}
                 {pid === me.id && work.accept > 0 && (
                   <button type="button" className="qt-pending-chip qt-dash-accept" onClick={() => onGo('accept')}><Icon d={I.hourglass} size={13} />{work.accept} to accept</button>
                 )}
@@ -3867,26 +4063,13 @@ function Dashboard({ me, list, targets, period, setPeriod, onToast, onGo }) {
           )}
 
           <section className="panel mt-panel">
-            <h3 className="qt-panel-h">TAT at each stage{p.onTime != null && <span className="qt-panel-sub" data-tone={pctTone(p.onTime)}> · {p.onTime}% on time</span>}</h3>
+            <h3 className="qt-panel-h">TAT at each stage</h3>
             {!p.rows.length ? <p className="empty-inline">Nothing in this period.</p> : (
               <>
-                <TatGraph rows={p.rows} targets={targets} />
-                <div className="qt-dash-stages">
-                  {p.rows.map((s) => {
-                    const n = s.accN + s.proN; const ok = s.accOk + s.proOk; const pc = n ? Math.round((ok / n) * 100) : null;
-                    return (
-                      <div key={s.step} className="qt-dash-stage" data-tone={STEPS[s.step].tone}>
-                        <span className="qt-dash-stage-name">{workOf(s.step)}</span>
-                        <span className="qt-dash-kv"><span>Accept</span><b>{avg(s.acc, s.accN)}</b></span>
-                        <span className="qt-dash-kv"><span>Process</span><b>{avg(s.pro, s.proN)}</b></span>
-                        <span className="qt-dash-ontime" data-tone={pctTone(pc)}>
-                          <span className="qt-rt-bar"><i style={{ width: `${pc ?? 0}%` }} /></span>
-                          <span>{pc == null ? '—' : `${ok} of ${n} · ${pc}% on time`}</span>
-                        </span>
-                      </div>
-                    );
-                  })}
-                </div>
+                <RoleTat roles={p.byRole} onPick={setRoleOpen} />
+                {roleOpen && <RolePeople who={roleOpen} staff={staffShown} events={events} list={list} targets={targets} onClose={() => setRoleOpen(null)} />}
+                <StageTat rows={p.rows} targets={targets} onPick={setStageOpen} />
+                {stageOpen && <StagePeople step={stageOpen} staff={staffShown} events={events} list={list} targets={targets} onClose={() => setStageOpen(null)} />}
               </>
             )}
           </section>
@@ -3895,13 +4078,12 @@ function Dashboard({ me, list, targets, period, setPeriod, onToast, onGo }) {
             <section className="panel mt-panel">
               <h3 className="qt-panel-h">Team</h3>
               <div className="qt-dash-team">
-                <div className="qt-dash-team-row is-head"><span>Person</span><span>Closed</span><span>Open</span><span>Completed</span><span>On time</span></div>
+                <div className="qt-dash-team-row is-head"><span>Person</span><span>Closed</span><span>Open</span><span>Completed</span></div>
                 {rows.map((x) => (
                   <button key={x.id} type="button" className="qt-dash-team-row" data-role={x.role ?? undefined} aria-pressed={x.id === pid} onClick={() => setWho(x.id)}>
                     <span className="qt-dash-team-name">{x.name}<small>{ROLE_NAME[x.role] ?? ''}</small></span>
                     <span>{x.done}</span><span>{x.pending}</span>
                     <span data-tone={pctTone(x.donePct)}>{x.donePct == null ? '—' : `${x.donePct}%`}</span>
-                    <span data-tone={pctTone(x.onTime)}>{x.onTime == null ? '—' : `${x.onTime}%`}</span>
                   </button>
                 ))}
               </div>
@@ -4926,7 +5108,7 @@ function YellowMaker({ r, start, onClose, onMade }) {
   const doc = (forSave) => {
     const ref = roleOf('ref'); const date = roleOf('date');
     return {
-      v: 2, tpl: q.tpl, tplPath: q.tplPath, Y, f: q.f, rows: q.rows, gst: Number(q.gst), lump: q.lump, clientOwn: q.clientOwn,
+      v: 2, tpl: q.tpl, tplPath: q.tplPath, Y, f: q.f, rows: q.rows, gst: Number(q.gst), lump: q.lump, clientOwn: q.clientOwn, hide: q.hide ?? [],
       ...(Array.isArray(q.terms) ? { terms: q.terms.map((t) => t.trim()).filter(Boolean), termsOrig: q.termsOrig } : {}),
       ...(Array.isArray(q.tsec) ? { tsec: q.tsec.map((s) => ({ head: s.head, items: s.items.map((t) => t.trim()).filter(Boolean) })), tsecOrig: q.tsecOrig } : {}),
       // Each item's words kept as one line too, for the search of Quotations.
@@ -5112,10 +5294,17 @@ function YellowMaker({ r, start, onClose, onMade }) {
           <aside className="qt-maker-side">
             {Y.price && (
               <div className="qt-maker-sum">
-                <p><span>Total</span><b>{money(totals.total) || '₹0'}</b></p>
-                <p><span>GST {Number(q.gst) || 0}%</span><b>{money(totals.tax) || '₹0'}</b></p>
-                <p className="qt-maker-grand"><span>Grand total</span><b>{money(totals.with) || '₹0'}</b></p>
-                <small>{inWords(totals.with)}</small>
+                {/* Each figure can be taken off the quotation and put back (the user, 1 Dec). */}
+                {[['total', 'Total', money(totals.total) || '₹0'], ['tax', `GST ${Number(q.gst) || 0}%`, money(totals.tax) || '₹0'], ['with', 'Grand total', money(totals.with) || '₹0'], ['words', 'In words', inWords(totals.with)]].map(([k, label, val]) => {
+                  const off = (q.hide ?? []).includes(k);
+                  const flip = () => set('hide', off ? (q.hide ?? []).filter((x) => x !== k) : [...(q.hide ?? []), k]);
+                  return (
+                    <div key={k} className={`qt-maker-fig${k === 'with' ? ' qt-maker-grand' : ''}${k === 'words' ? ' is-words' : ''}${off ? ' is-off' : ''}`}>
+                      <span>{label}</span><b>{val}</b>
+                      <button type="button" className="qt-maker-fig-x" onClick={flip} aria-label={off ? `Show ${label}` : `Remove ${label}`} title={off ? 'Show on the quotation' : 'Remove from the quotation'}>{off ? '+' : '×'}</button>
+                    </div>
+                  );
+                })}
               </div>
             )}
             <Err text={err} at={at} />

@@ -36,6 +36,14 @@ async function rpc(fn, args) {
 export const loadMtMe = () => (supabase ? rpc('mt_me') : Promise.resolve(null));
 export const loadMtData = () => rpc('mt_data');
 export const uploadTm = (rows, fileName) => rpc('mt_upload', { p_rows: rows, p_file: fileName });
+/* An Excel of SAP no + some columns: only those columns change (0098). */
+export const setFields = (rows, cols) => rpc('mt_set_fields', { p_rows: rows, p_cols: cols });
+/** The TM columns such a file may change, with the names shown for them. */
+export const EDITABLE = {
+  purpose: 'Purpose', account: 'Account', site: 'Site', product: 'Product', created_on: 'Created date',
+  preferred_start: 'Preferred start', pm_planned: 'PM planned date', order_status: 'Order status', city: 'City',
+  country: 'Country', scheduled: 'Scheduled', technician: 'Technician',
+};
 export const assignTickets = (ids, engineerId) => rpc('mt_assign', { p_ids: ids, p_engineer: engineerId });
 
 /* The engineer's steps (0077): accept, start, a status while it is pending, complete. */
@@ -254,8 +262,44 @@ export async function readTm(file) {
     grid.push(cells);
   }
 
-  const headAt = grid.findIndex((r) => r.some((v) => fieldFor(v) === 'wo'));
-  if (headAt === -1) throw new Error('This file has no Work Order Number column. Choose the TM export.');
+  const conv = (f, v) => {
+    if (v == null || v === '') return '';
+    if (DATES.has(f)) {
+      const iso = typeof v === 'number' ? fromSerial(v) : fromText(v);
+      return f === 'created_on' ? iso : (iso ? shortWhen(iso) : String(v));
+    }
+    return String(v).trim();
+  };
+  /*
+    SAP no + a few columns (the user, 1 Dec: "sap no and purpose only … like that any random columns"): only those
+    columns change. A file without the Work Order Number column, or with fewer than six TM columns, is read this way.
+  */
+  const REFS = ['sapno', 'sapnumber', 'sapnotificationnumber', 'sapnotification', 'sapserviceorderno', 'saporderno', 'workordernumber'];
+  const isRef = (v) => REFS.includes(squash(v));
+  const colFor = (v) => (squash(v) === 'purpose' ? 'purpose' : fieldFor(v));
+  const partAt = grid.findIndex((r) => r.some(isRef) && r.some((v) => !isRef(v) && EDITABLE[colFor(v)]));
+  const fullAt = grid.findIndex((r) => r.some((v) => fieldFor(v) === 'wo'));
+  const tmCols = fullAt === -1 ? 0 : grid[fullAt].filter((v) => fieldFor(v)).length;
+  if (partAt !== -1 && (fullAt === -1 || tmCols < 6)) {
+    const head = grid[partAt];
+    // The SAP notification first, then the service order, then the work order.
+    const ri = [...REFS].map((k) => head.findIndex((v) => squash(v) === k)).find((i) => i !== -1);
+    const cols = [];
+    head.forEach((v, i) => { const f = colFor(v); if (i !== ri && EDITABLE[f] && !cols.some((c) => c.f === f)) cols.push({ f, i }); });
+    const list = [];
+    for (const cells of grid.slice(partAt + 1)) {
+      const ref = String(cells[ri] ?? '').trim();
+      if (!ref) continue;
+      const r = { ref };
+      for (const { f, i } of cols) { const v = conv(f, cells[i]); if (v) r[f] = v; }
+      if (Object.keys(r).length > 1) list.push(r);
+    }
+    if (!list.length) throw new Error('This file has no SAP numbers with values.');
+    list.partial = cols.map((c) => c.f);
+    return list;
+  }
+  const headAt = fullAt;
+  if (headAt === -1) throw new Error('This file has no Work Order Number column. Choose the TM export, or a file of SAP no with the columns to change.');
   const fields = grid[headAt].map(fieldFor);
 
   const rows = [];
