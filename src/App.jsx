@@ -1473,6 +1473,7 @@ export default function App() {
         profile={profile}
         narrow={narrow}
         onSignOut={signOutToPortal}
+        onProjects={projects.length > 1 ? toProjects : undefined}
         switcher={(
           <ProjectSwitcher
             projects={projects}

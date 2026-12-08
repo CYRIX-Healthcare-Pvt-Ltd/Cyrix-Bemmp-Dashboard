@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import SideNav from './SideNav.jsx';
 import Picker from './Picker.jsx';
-import { ProjectMasthead } from './ProjectHome.jsx';
+import ProjectHome, { ProjectMasthead } from './ProjectHome.jsx';
+import MedtronicDaily from './MedtronicDaily.jsx';
+import { loadDailyOpen } from '../data/mtDaily.js';
 import { writeSheet, saveBlob } from '../data/xlsx.js';
 import {
   roleOf, loadMtData, readTm, uploadTm, setFields, EDITABLE, assignTickets, closeCall, proofUrl, todayIst, ageDays, AGE_BANDS,
@@ -81,7 +83,36 @@ const UploadIcon = () => (
   </svg>
 );
 
-export default function MedtronicApp({ me, profile, narrow, switcher, onSignOut }) {
+const PARTS = [{ id: 'mt', short: 'MT', name: 'Ticket tracker' }, { id: 'mtd', short: 'DT', name: 'Daily tracker' }];
+
+/**
+ * Medtronic holds two sub-modules (the user, 8 Dec): the Ticket tracker (the TM's work orders, below)
+ * and the Daily tracker (the old Google call log, MedtronicDaily). Until the Daily tracker goes out,
+ * only those it is open for see the choice; everybody else goes straight to the tickets.
+ */
+export default function MedtronicApp(props) {
+  const { profile, narrow, onSignOut, onProjects } = props;
+  const [daily, setDaily] = useState(null);
+  // ?open=mt&part=daily (the old Google app's link) opens the Daily tracker straight away.
+  const [part, setPart] = useState(() => { try { return new URLSearchParams(window.location.search).get('part') === 'daily' ? 'mtd' : null; } catch { return null; } });
+  useEffect(() => { let live = true; loadDailyOpen().then((v) => { if (live) setDaily(Boolean(v)); }); return () => { live = false; }; }, []);
+
+  if (daily === null) return <div className="status-msg"><div className="loader" aria-hidden="true" /></div>;
+  if (!daily) return <TicketTracker {...props} />;
+  if (!part) {
+    return <ProjectHome projects={PARTS} title="Medtronic" onBack={onProjects} onPick={setPart} profile={profile} narrow={narrow} onSignOut={onSignOut} />;
+  }
+  const parts = (
+    <div className="cal-seg mtd-parts" role="radiogroup" aria-label="Medtronic">
+      {PARTS.map((p) => (
+        <button key={p.id} type="button" role="radio" aria-checked={part === p.id} className={part === p.id ? 'on' : ''} onClick={() => setPart(p.id)}>{p.name}</button>
+      ))}
+    </div>
+  );
+  return part === 'mtd' ? <MedtronicDaily {...props} parts={parts} /> : <TicketTracker {...props} parts={parts} />;
+}
+
+function TicketTracker({ me, profile, narrow, switcher, onSignOut, parts }) {
   const role = roleOf(me);
   const [data, setData] = useState(null);
   const [failed, setFailed] = useState(null);
@@ -162,6 +193,7 @@ export default function MedtronicApp({ me, profile, narrow, switcher, onSignOut 
           showAccountControls={!narrow}
         />
         <div className="work">
+          {parts}
           {toast && <div className="mt-toast" role="status">{toast}</div>}
 
           {failed && (

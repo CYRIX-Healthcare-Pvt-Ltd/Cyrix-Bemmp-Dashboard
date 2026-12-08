@@ -1,0 +1,110 @@
+/* Medtronic → Daily tracker (0108). Built on the Calibration form's look. */
+.mtd-form { max-width: 820px; }
+.mtd-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 14px; align-content: start; }
+.mtd-wide, .mtd-field.is-wide { grid-column: 1 / -1; }
+.mtd-field { display: grid; gap: 6px; font-size: 13px; color: var(--text-secondary); min-width: 0; align-content: start; }
+.mtd-field .mt-select, .mtd-field .mt-input { width: 100%; min-height: 44px; font-size: 16px; box-sizing: border-box; }
+.mtd-field .mt-input.is-bad { border-color: var(--brand-red); box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand-red) 18%, transparent); }
+.mtd-area { min-height: 84px; resize: vertical; padding-top: 10px; font-family: inherit; }
+.mtd-req { color: var(--brand-red); font-weight: 700; }
+.mtd-check { grid-template-columns: auto 1fr; align-items: center; gap: 10px; min-height: 44px; color: var(--text-primary); font-size: 14px; cursor: pointer; }
+.mtd-check input { width: 20px; height: 20px; accent-color: var(--brand-red); }
+
+.mtd-visits { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; }
+.mtd-visits-text { display: grid; gap: 2px; font-size: 14px; }
+.mtd-visits-text span { font-size: 12px; color: var(--text-secondary); }
+.mtd-visit-panel { border-color: #d97706; }
+
+.mtd-bulk { border: 1px dashed var(--border); border-radius: 10px; padding: 12px; }
+.mtd-bulk-head { display: flex; align-items: center; justify-content: space-between; font-weight: 600; color: var(--text-primary); }
+.mtd-bulk-row { display: flex; gap: 8px; align-items: center; }
+.mtd-bulk-row .mt-input { flex: 1; padding: 8px; }
+.mtd-small { min-height: 32px; padding: 4px 12px; font-size: 12px; }
+.mtd-bulk-err { font-size: 12px; margin: 0; }
+.mtd-preview { max-height: 240px; overflow: auto; border: 1px solid var(--border); border-radius: 8px; }
+.mtd-preview table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.mtd-preview th, .mtd-preview td { padding: 6px 10px; text-align: left; border-bottom: 1px solid var(--border); }
+.mtd-preview th { position: sticky; top: 0; background: var(--surface); }
+
+.mtd-actions { display: grid; gap: 8px; justify-items: end; }
+.mtd-actions .mt-err { margin: 0; justify-self: stretch; text-align: right; }
+.mtd-buttons { display: flex; gap: 10px; }
+.mtd-buttons .mt-btn { min-height: 44px; }
+
+.mtd-parts { margin-bottom: 14px; }
+.mtd-mine { display: grid; gap: 12px; max-width: 900px; }
+.mtd-status { justify-self: start; }
+.mtd-filters { display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 8px; }
+.mtd-filters .mt-input, .mtd-filters .mt-select { min-height: 40px; width: 100%; box-sizing: border-box; }
+.mtd-empty { color: var(--text-secondary); font-size: 14px; }
+.mtd-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.mtd-item { width: 100%; display: grid; gap: 3px; text-align: left; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; font: inherit; color: var(--text-primary); cursor: pointer; }
+.mtd-item:hover { border-color: var(--text-muted); }
+.mtd-item-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; }
+.mtd-item-name { font-weight: 600; font-size: 15px; }
+.mtd-item-sub { font-size: 12px; color: var(--text-secondary); }
+.mtd-item-why { font-size: 12px; color: #b45309; }
+.mtd-badge { font-size: 11px; font-weight: 700; border-radius: 999px; padding: 2px 9px; }
+.mtd-badge.is-done { background: color-mix(in srgb, #059669 14%, transparent); color: #059669; }
+.mtd-badge.is-pending { background: color-mix(in srgb, #d97706 16%, transparent); color: #b45309; }
+
+@media (max-width: 640px) {
+  .mtd-grid { grid-template-columns: 1fr; }
+  .mtd-filters { grid-template-columns: 1fr 1fr; }
+  .mtd-filters input { grid-column: 1 / -1; }
+  .mtd-buttons { width: 100%; }
+  .mtd-buttons .mt-btn { flex: 1; }
+}
+
+/* The team side (0109) */
+.mtd-team, .mtd-over, .mtd-records { display: grid; gap: 14px; max-width: 1180px; min-width: 0; }
+.mtd-tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+.mtd-tile { display: grid; gap: 2px; text-align: left; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; cursor: pointer; font: inherit; color: var(--text-primary); }
+.mtd-tile b { font-size: 26px; line-height: 1.1; }
+.mtd-tile span { font-size: 13px; color: var(--text-secondary); }
+.mtd-tile.is-done b { color: #059669; }
+.mtd-tile.is-pending b { color: #d97706; }
+.mtd-tile:hover { border-color: var(--text-muted); }
+.mtd-sec { display: grid; gap: 10px; min-width: 0; }
+.mtd-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.mtd-bars { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.mtd-bars button { width: 100%; display: grid; grid-template-columns: minmax(120px, 1.3fr) 2fr 44px; align-items: center; gap: 10px; background: none; border: 0; padding: 6px 4px; border-radius: 8px; cursor: pointer; font: inherit; color: var(--text-primary); text-align: left; }
+.mtd-bars button:hover { background: color-mix(in srgb, var(--text-muted) 10%, transparent); }
+.mtd-bar-label { font-size: 13px; }
+.mtd-bar { height: 10px; border-radius: 99px; background: color-mix(in srgb, var(--text-muted) 14%, transparent); overflow: hidden; }
+.mtd-bar i { display: block; height: 100%; background: #d97706; border-radius: 99px; }
+.mtd-bar.is-plain i { background: var(--text-secondary); }
+.mtd-bars b { text-align: right; font-size: 14px; }
+.mtd-table-wrap { overflow-x: auto; }
+.mtd-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.mtd-table th, .mtd-table td { padding: 9px 10px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+.mtd-table th { font-size: 12px; color: var(--text-secondary); font-weight: 600; white-space: nowrap; }
+.mtd-table th button { background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; }
+.mtd-table td small { display: block; color: var(--text-muted); font-size: 11px; }
+.mtd-table tr.is-row { cursor: pointer; }
+.mtd-table tr.is-row:hover td { background: color-mix(in srgb, var(--text-muted) 8%, transparent); }
+.mtd-table .nowrap { white-space: nowrap; }
+.mtd-table .mtd-why { color: #b45309; font-size: 12px; min-width: 180px; }
+.mtd-num { background: none; border: 0; padding: 0; font: inherit; font-weight: 700; color: var(--text-primary); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.mtd-num.is-pending { color: #d97706; }
+.mtd-num.is-done { color: #059669; }
+.mtd-zero { color: var(--text-muted); }
+.mtd-link { background: none; border: 0; padding: 0; font: inherit; font-weight: 600; color: var(--text-primary); cursor: pointer; text-align: left; }
+.mtd-filters.is-team { grid-template-columns: 1.4fr repeat(5, 1fr); }
+.mtd-rec-head { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-secondary); }
+.mtd-rec-head span { margin-right: auto; }
+.mtd-sheet { position: fixed; inset: 0; z-index: 60; background: rgba(0, 0, 0, 0.45); display: flex; justify-content: flex-end; }
+.mtd-sheet-body { width: min(520px, 100%); height: 100%; overflow-y: auto; background: var(--page, var(--surface)); padding: 18px; box-sizing: border-box; }
+.mtd-sheet-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 12px; }
+.mtd-dl { display: grid; gap: 0; margin: 0; }
+.mtd-dl div { display: grid; grid-template-columns: 42% 1fr; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
+.mtd-dl dt { color: var(--text-secondary); }
+.mtd-dl dd { margin: 0; white-space: pre-wrap; word-break: break-word; }
+@media (max-width: 900px) { .mtd-filters.is-team { grid-template-columns: 1fr 1fr; } .mtd-filters.is-team input { grid-column: 1 / -1; } }
+@media (max-width: 640px) {
+  .mtd-tiles { grid-template-columns: 1fr 1fr; }
+  .mtd-pair { grid-template-columns: 1fr; }
+  .mtd-bars button { grid-template-columns: 1fr 70px 36px; }
+  .mtd-table { font-size: 12px; }
+  .mtd-table th, .mtd-table td { padding: 8px 6px; }
+}
