@@ -47,7 +47,7 @@ import TicketDrawer from './components/TicketDrawer.jsx';
 import AssistantPanel from './components/AssistantPanel.jsx';
 import CareReport from './components/CareReport.jsx';
 import { fixedFirstTime } from './data/careFix.js';
-import { allDates, averageTat, tatSeries, byJob, contractOf, contractTable, endedIn, ftfrOf, hasTicketContract, isCare, jobSplit, notStarted, startedIn, tatOf } from './data/careReport.js';
+import { allDates, averageTat, tatSeries, byJob, contractOf, contractTable, withAssetPlaces, endedIn, ftfrOf, hasTicketContract, isCare, jobSplit, notStarted, startedIn, tatOf } from './data/careReport.js';
 import { fetchAssets, listAssetMasters } from './data/assetMaster.js';
 import { careUptime, summaryOf, uptimeBy } from './data/careUptime.js';
 import { extraMask } from './data/extraFilters.js';
@@ -945,6 +945,12 @@ export default function App() {
     if (assetRow) fetchAssets(assetRow.state, assetRow.version).then((m) => { if (live) setAssets(m); }).catch(() => {});
     return () => { live = false; };
   }, [assetRow?.state, assetRow?.version]);
+  // Private Service's export has no State or District: filled from the asset master by barcode (the user, 8 Dec).
+  useEffect(() => {
+    if (!ds || !assets || ds.meta.id !== assetRow?.state) return;
+    const placed = withAssetPlaces(ds, assets);
+    if (placed !== ds) setDs(placed);
+  }, [ds, assets, assetRow?.state]);
   // What AMC / CAMC is read from: the ticket's own Contract Category once uploads carry it (the user, 27 Nov), the
   // asset master by barcode for those that do not. Null when neither is there.
   const contractAssets = useMemo(

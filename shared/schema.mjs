@@ -389,7 +389,7 @@ export const STATES = [
     categorical: {},
     numeric: {},
     derive: deriveFieldPro,
-    keepRow: breakdownOrPms,
+    // Every job type kept, mapping and installation requests too (the user, 8 Dec); FTFR still counts Breakdown only.
     // Every column of the export kept as written, for the ticket tracker's column picker (the user, 27 Nov).
     keepRaw: true,
     byHeading: {

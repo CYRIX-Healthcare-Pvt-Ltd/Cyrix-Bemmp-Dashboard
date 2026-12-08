@@ -297,6 +297,34 @@ export function ticketContract(ds, i) {
 /** Whether this upload carries its own contract per ticket. */
 export const hasTicketContract = (ds) => Boolean(contractColumn(ds)?.some((v) => v));
 
+/**
+ * Private Service's ticket export carries no State or District (the user, 8 Dec): they come from the asset master by
+ * barcode, so State wise, filters and the rest read as they do for Care 360. The same dataset back when the export
+ * already has a state, or there is no asset master yet.
+ */
+export function withAssetPlaces(ds, assets) {
+  const detail = assets?.detail;
+  if (!ds || !detail?.size || !ds.cols.barcode) return ds;
+  const n = ds.rows;
+  const has = (field, i) => { const id = ds.cols[field]?.[i]; return id != null && id >= 0 && String(ds.dict[field]?.[id] ?? '').trim() !== ''; };
+  for (let i = 0; i < n; i++) if (has('zone', i)) return ds;
+  const zone = new Int32Array(n).fill(-1);
+  const district = new Int32Array(n).fill(-1);
+  const zd = []; const zi = new Map(); const dd = []; const di = new Map();
+  const idOf = (list, map, v) => { if (!map.has(v)) { map.set(v, list.length); list.push(v); } return map.get(v); };
+  let filled = 0;
+  for (let i = 0; i < n; i++) {
+    const b = ds.cols.barcode[i];
+    const code = b == null || b < 0 ? '' : String(ds.dict.barcode[b] ?? '').trim();
+    const d = code && detail.get(code);
+    if (!d) continue;
+    if (d.state) { zone[i] = idOf(zd, zi, d.state); filled++; }
+    if (d.district) district[i] = idOf(dd, di, d.district);
+  }
+  if (!filled) return ds;
+  return { ...ds, cols: { ...ds.cols, zone, district }, dict: { ...ds.dict, zone: zd, district: dd } };
+}
+
 export function contractOf(ds, assets, i) {
   // The ticket's own Contract Category first (the user, 27 Nov), the asset master only for older uploads.
   const own = ticketContract(ds, i);
