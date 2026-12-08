@@ -95,16 +95,20 @@ and shared through Supabase Storage.
   [Cyrix-KPI 0060–0062](https://github.com/CYRIX-Healthcare-Pvt-Ltd/Cyrix-KPI/tree/main/supabase/migrations)
   (`is_admin` renamed `bemmp_is_admin` there).
 - `0010` onward came after the move and are applied to the shared project
-  from here, by hand (`0092` as of 26 Nov 2026):
+  from here, by hand (`0107` as of 7 Dec 2026):
 
   | Migrations | What they cover |
   |---|---|
   | 0010–0011 | Uttar Pradesh tracker, Cyra per person |
-  | 0012–0013, 0051, 0072, 0077–0079, 0081–0082, 0084 | The Medtronic call tracker |
+  | 0012–0013, 0051, 0072, 0077–0079, 0081–0082, 0084, 0097–0098 | The Medtronic call tracker (a manager assigns to direct reportees; an Excel of SAP no + some columns changes only those) |
   | 0014 | PM checklist |
-  | 0015–0071, 0073–0076, 0083, 0085–0089, 0092 | The quotation tracker: steps, roles, photos, mails, templates, transfers, stock requests |
+  | 0015–0071, 0073–0076, 0083, 0085–0089, 0092–0093, 0096, 0105 | The quotation tracker: steps, roles, photos, mails, templates, transfers, stock requests |
   | 0080 | Tracker history skips sync |
   | 0090–0091 | Care 360 sharing and the AMC/CAMC asset master |
+  | 0094–0095, 0099–0100 | Care 360 ticket tracker: ticket status (incl. Software), status upload, Pending Call - Master columns, the Revive Lab ticket against a call |
+  | 0101 | The state check runs once a query, not once a row (KL tracker timeouts) |
+  | 0102, 0106 | Trackers: the Revive Lab request found by its ticket; PI/PR/PO from Procurement fill blanks |
+  | 0103–0104, 0107 | Calibration sub-module (from the Workload Tracker Apps Script): visit and coordinator forms, SW Admin people, a per-person module; `?open=<module>` opens it from a link |
 
   Quotation mail goes through KPI's `qt-mail` edge function. Run a migration
   with
@@ -148,6 +152,8 @@ resolved), penalty calls and penalty money, FTFR's Sunday rule and settled
 cutoff, the normalisations applied at build time, the assistant's data
 boundary, accounts and audit. Read it before changing anything in
 `shared/schema.mjs` or `src/data/`.
+
+**The shared Cyra frame** (since 5 Dec 2026): the Cyra mark top left, the side menu (expanded, collapsed or open on hover, remembered in `cyrix.nav`), the theme shared through `cyrix.theme` and the Ctrl+K app switcher, the same in every Cyrix app. Here it is `CyraMark.jsx`, `KitAccount.jsx` and `kit-frame.css`; `SideNav` publishes its tabs to the switcher. Change it in every app together; see the [nav kit](https://github.com/CYRIX-Healthcare-Pvt-Ltd/cyrix-platform/blob/main/docs/NAV-KIT.md).
 
 ## Related docs
 
