@@ -634,7 +634,10 @@ export default function App() {
   // Care 360 / Private Service asset masters (0091, the user, 26 Nov).
   const [assetRows, setAssetRows] = useState({});
   const reloadAssets = useCallback(() => { listAssetMasters().then(setAssetRows).catch(() => {}); }, []);
-  useEffect(() => { if (isConfigured()) reloadAssets(); }, [reloadAssets, session]);
+  // Signed-in only: asset_master is granted to authenticated, so a call made
+  // before sign-in (or after the session lapses) is refused by the database
+  // and shows up in the Ops logs as "permission denied for table asset_master".
+  useEffect(() => { if (isConfigured() && session) reloadAssets(); }, [reloadAssets, session]);
 
   const reloadShared = useCallback(() => {
     listSharedDatasets().then((next) => {
