@@ -175,6 +175,10 @@ export async function publishDataset(state, { meta, buffer, filename }) {
   }, { onConflict: 'state' });
   if (error) throw new Error(`Published the files but could not record them: ${error.message}`);
 
+  // Expert Link's ticket look-up (KPI 0332; the user, 9 Dec): the last 12 months' tickets, so a ticket typed on a
+  // complaint fills itself in. Best effort: the publish has already succeeded.
+  await shareTicketIndex(state, meta, buffer).catch((e) => console.warn('Expert Link ticket look-up not refreshed:', e));
+
   /*
    * Sweep the version this one replaced. Best effort on purpose: the publish has
    * already succeeded by the time this runs, and a bucket carrying one stale
@@ -185,6 +189,32 @@ export async function publishDataset(state, { meta, buffer, filename }) {
    */
   const stale = paths(state, before?.version);
   await supabase.storage.from(BUCKET).remove([stale.bin, stale.meta]);
+}
+
+/** The last 12 months' tickets of an upload, sent in parts to KPI's cel_ticket_put (Expert Link). */
+async function shareTicketIndex(state, meta, buffer) {
+  const ab = buffer instanceof ArrayBuffer ? buffer : buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength);
+  const col = (n) => { const i = meta.columns.indexOf(n); return i < 0 ? null : new Int32Array(ab, i * meta.rows * 4, meta.rows); };
+  const d = meta.dictionaries ?? {};
+  const word = (k, a, i) => (!a || a[i] < 0 || !d[k] ? '' : String(d[k][a[i]] ?? ''));
+  const iso = (n) => (n > 0 ? new Date((n - 25569) * 86400000).toISOString().slice(0, 10) : null);
+  const [tp, tn, bc, fn, di, eq, mk, mo, st, bu, lg, rs] = ['ticketPrefix', 'ticketNo', 'barcode', 'facilityName', 'district',
+    'equipment', 'manufacturer', 'model', 'status', 'bucket', 'loggedDay', 'resolvedDay'].map(col);
+  if (!tn || !lg) return;
+  const since = Math.floor(Date.now() / 86400000) + 25569 - 365;
+  const rows = [];
+  for (let i = 0; i < meta.rows; i++) {
+    if (lg[i] < since) continue;
+    const t = word('ticketPrefix', tp, i) + (tn[i] < 0 ? '' : tn[i]);
+    if (!t) continue;
+    const closed = bu ? bu[i] === 2 : false;
+    rows.push({ t, b: word('barcode', bc, i), h: word('facilityName', fn, i), d: word('district', di, i), e: word('equipment', eq, i),
+      m: word('manufacturer', mk, i), o: word('model', mo, i), l: iso(lg[i]), s: word('status', st, i), c: closed, r: closed && rs ? iso(rs[i]) : null });
+  }
+  for (let i = 0; i === 0 || i < rows.length; i += 5000) {
+    const { error } = await supabase.rpc('cel_ticket_put', { p_state: state, p_rows: rows.slice(i, i + 5000), p_first: i === 0 });
+    if (error) throw new Error(error.message);
+  }
 }
 
 /**
