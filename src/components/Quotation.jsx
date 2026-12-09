@@ -14,7 +14,7 @@ import {
   attachSigned,
 } from '../data/quotation.js';
 import { nameBoxes } from '../data/quoteAi.js';
-import { autoYellow, colKind, yearSum, markWorked,markYellow, readYellow,readTerms, readTermSections, fillYellow, startValue, clientFrom, totalsOf, itemsOf, fromRequest, rolesOf, oneBoxPerCell, typedBox } from '../data/yellowDoc.js';
+import { autoYellow, colKind, yearSum, markWorked,markYellow, readYellow,readTerms, readTermSections, fillYellow, startValue, clientFrom, totalsOf, itemsOf, fromRequest, rolesOf, oneBoxPerCell, typedBox, standardLook } from '../data/yellowDoc.js';
 import { readLayout, makeLayoutPdf, layoutTotals, qtyCol, upgradeLayout } from '../data/quoteLayout.js';
 import { readQuoteFile, qtnKey, loadPdf } from '../data/quoteRead.js';
 import { makeQuotePdf, quoteTotals, inWords, quoteFileName, DEFAULT_TERMS, DEFAULT_SUBJECT } from '../data/quoteMake.js';
@@ -4396,11 +4396,14 @@ function TemplateEdit({ t, app, onClose, onSaved }) {
     if (t?.kind !== 'word') return;
     layoutOf(t).then(setLay).catch(() => setErr('The Word file could not be read.')).finally(() => setReading(false));
   }, [t]);
-  const pick = async (f) => {
-    if (!f) return;
-    if (!/\.docx$/i.test(f.name)) { setErr('Choose a Word file (.docx).'); return; }
-    setErr(null); setReading(true); setStep({ n: 0, name: f.name });
+  const pick = async (f0) => {
+    if (!f0) return;
+    if (!/\.docx$/i.test(f0.name)) { setErr('Choose a Word file (.docx).'); return; }
+    setErr(null); setReading(true); setStep({ n: 0, name: f0.name });
     try {
+      // In the company's look first: Times New Roman, letter 12 pt, tables 10 (the user, 9 Dec: "Apply all"). The
+      // file as uploaded is kept if the look cannot be set.
+      const f = (await standardLook(f0).catch(() => null))?.file ?? f0;
       // Only what is in yellow changes (the user, 19 Nov): the boxes, the price table's item row, the Annexure heading.
       const [R0, n] = await Promise.all([readYellow(f), t ? Promise.resolve(null) : templateName(f)]);
       // No yellow (or one bit, Shri Balaji's GSTIN): coloured in a copy by the company's own quotations' patterns, then

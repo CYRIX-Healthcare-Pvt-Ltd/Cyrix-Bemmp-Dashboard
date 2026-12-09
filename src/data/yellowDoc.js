@@ -1492,12 +1492,377 @@ async function rebuildPlace(L, doc, h) {
   if (h.lead) h.anchor.node.textContent = h.anchor.node.textContent.replace(/^ +/, '');
 }
 
+/* ---------- The company's look: every new template ---------- */
+
+/*
+  Every Word file uploaded as a template is put in the company's look (the user, 9 Dec: "from now onwards whatever
+  user upload we will follow times roman" → "Apply all"; the four templates in use were set the same way that day):
+  Times New Roman; the letter 12 pt; the Sub line 14 pt bold, underlined if it was not; a short heading that stood out
+  at 13 pt or more, 14 pt; tables 10 pt, but a table above the Sub line (Ref, Date, To) 12 like the letter; line spacing
+  above 1.15 brought to 1.15. The price table keeps its sizes (narrow columns: at 10 pt "GST" broke into "GS / T").
+  A word that would no longer fit its table cell is made smaller until it fits; a line set out with spaces ("Ref …
+  Date …") that would no longer fit on its line loses spaces until it does. Left as they were: the page header and
+  footer, pictures and text boxes (the letterhead, the seal), bullets and symbol fonts, empty lines. Every word,
+  picture and yellow box stays. A file already in the look comes back as it was.
+*/
+const STD_FONT = 'Times New Roman';
+const SYMBOL_FONT = /symbol|wingding|webding|dingbat|marlett|mt extra|bookshelf/i;
+const SUB_LINE = /^\s*sub(?:ject)?\s*(?::|\.\s|[-–]\s)/i;
+const STD_PRICE = /unit\s*price|total\s*price|(^|\W)(qty|gst|amount|rate)(\W|$)/i;
+const ART = new Set(['w:txbxContent', 'w:drawing', 'w:pict', 'w:object', 'mc:AlternateContent', 'v:textbox']);
+// Word's own order inside a run's and a paragraph's settings, so Word opens the file without a complaint.
+const RPR_ORDER = ['w:rStyle', 'w:rFonts', 'w:b', 'w:bCs', 'w:i', 'w:iCs', 'w:caps', 'w:smallCaps', 'w:strike', 'w:dstrike',
+  'w:outline', 'w:shadow', 'w:emboss', 'w:imprint', 'w:noProof', 'w:snapToGrid', 'w:vanish', 'w:webHidden', 'w:color',
+  'w:spacing', 'w:w', 'w:kern', 'w:position', 'w:sz', 'w:szCs', 'w:highlight', 'w:u', 'w:effect', 'w:bdr', 'w:shd',
+  'w:fitText', 'w:vertAlign', 'w:rtl', 'w:cs', 'w:em', 'w:lang', 'w:eastAsianLayout', 'w:specVanish', 'w:oMath', 'w:rPrChange'];
+const PPR_ORDER = ['w:pStyle', 'w:keepNext', 'w:keepLines', 'w:pageBreakBefore', 'w:framePr', 'w:widowControl', 'w:numPr',
+  'w:suppressLineNumbers', 'w:pBdr', 'w:shd', 'w:tabs', 'w:suppressAutoHyphens', 'w:kinsoku', 'w:wordWrap',
+  'w:overflowPunct', 'w:topLinePunct', 'w:autoSpaceDE', 'w:autoSpaceDN', 'w:bidi', 'w:adjustRightInd', 'w:snapToGrid',
+  'w:spacing', 'w:ind', 'w:contextualSpacing', 'w:mirrorIndents', 'w:suppressOverlap', 'w:jc', 'w:textDirection',
+  'w:textAlignment', 'w:textboxTightWrap', 'w:outlineLvl', 'w:divId', 'w:cnfStyle', 'w:rPr', 'w:sectPr', 'w:pPrChange'];
+const inArt = (n) => { for (let a = n.parentNode; a; a = a.parentNode) if (ART.has(a.nodeName)) return true; return false; };
+/** The runs with words or tabs, outside pictures and text boxes. */
+const lookRuns = (p) => all(p, 'w:r').filter((r) => !inArt(r) && (kids(r, 'w:t').length || kids(r, 'w:tab').length));
+const lookText = (p) => lookRuns(p).map(textOf).join('');
+/** The child of this name; made where Word keeps it when missing. */
+function own(doc, parent, tag, order) {
+  const have = kids(parent, tag);
+  if (have.length) { for (const x of have.slice(1)) parent.removeChild(x); return have[0]; }
+  const el = doc.createElementNS(W, tag);
+  const later = new Set(order.slice(order.indexOf(tag) + 1));
+  parent.insertBefore(el, [...parent.childNodes].find((c) => later.has(c.nodeName)) ?? null);
+  return el;
+}
+const runProps = (doc, r) => kids(r, 'w:rPr')[0] ?? r.insertBefore(doc.createElementNS(W, 'w:rPr'), r.firstChild);
+const paraProps = (doc, p) => kids(p, 'w:pPr')[0] ?? p.insertBefore(doc.createElementNS(W, 'w:pPr'), p.firstChild);
+function setSize(doc, rpr, pt) {
+  for (const t of ['w:sz', 'w:szCs']) own(doc, rpr, t, RPR_ORDER).setAttributeNS(W, 'w:val', String(Math.round(pt * 2)));
+}
+function setFont(doc, rpr) {
+  const f = own(doc, rpr, 'w:rFonts', RPR_ORDER);
+  f.removeAttribute('w:asciiTheme'); f.removeAttribute('w:hAnsiTheme');
+  f.setAttributeNS(W, 'w:ascii', STD_FONT); f.setAttributeNS(W, 'w:hAnsi', STD_FONT);
+}
+const underlined = (r) => { const u = kids(kids(r, 'w:rPr')[0], 'w:u')[0]; return Boolean(u) && !/^(none|0|false)$/i.test(u.getAttribute('w:val') ?? 'single'); };
+
+/** The text width a table cell leaves for words, by cell (points): the grid's columns less the cell's margins. */
+function cellRoom(tbl) {
+  const grid = kids(kids(tbl, 'w:tblGrid')[0], 'w:gridCol').map((g) => Number(g.getAttribute('w:w') ?? 0) / 20);
+  const side = (el, a, b) => { const x = kids(el, a)[0] ?? kids(el, b)[0]; return x && (x.getAttribute('w:type') ?? 'dxa') === 'dxa' ? Number(x.getAttribute('w:w') ?? 0) / 20 : null; };
+  const mar = kids(kids(tbl, 'w:tblPr')[0], 'w:tblCellMar')[0];
+  const dl = side(mar, 'w:left', 'w:start') ?? 5.4; const dr = side(mar, 'w:right', 'w:end') ?? 5.4;
+  const out = new Map();
+  for (const tr of kids(tbl, 'w:tr')) {
+    let col = Number(kids(kids(tr, 'w:trPr')[0], 'w:gridBefore')[0]?.getAttribute('w:val') ?? 0);
+    for (const tc of kids(tr, 'w:tc')) {
+      const tcPr = kids(tc, 'w:tcPr')[0];
+      const span = Number(kids(tcPr, 'w:gridSpan')[0]?.getAttribute('w:val') ?? 1) || 1;
+      let w = grid.slice(col, col + span).reduce((a, b) => a + b, 0);
+      const tw = kids(tcPr, 'w:tcW')[0];
+      if (!w && tw && (tw.getAttribute('w:type') ?? 'dxa') === 'dxa') w = Number(tw.getAttribute('w:w') ?? 0) / 20;
+      const m = kids(tcPr, 'w:tcMar')[0];
+      if (w) out.set(tc, w - (side(m, 'w:left', 'w:start') ?? dl) - (side(m, 'w:right', 'w:end') ?? dr));
+      col += span;
+    }
+  }
+  return out;
+}
+const rightIndent = (L, p) => { const ind = pprOf(L, p).map((x) => kids(x, 'w:ind')[0]).find(Boolean); return Number(ind?.getAttribute('w:right') ?? ind?.getAttribute('w:end') ?? 0) / 20; };
+/** Where a laid-out line's words end (points from the margin), trailing spaces left out. */
+async function inkEnd(line) {
+  for (let i = line.items.length - 1; i >= 0; i--) {
+    const it = line.items[i]; if (!it.text?.trim()) continue;
+    const tail = /\s*$/.exec(it.text)[0]; return it.x1 - (tail ? await widthOf(it.look, tail) : 0);
+  }
+  return 0;
+}
+
+/** The spaces and tabs before the first word (`head`) and after the last go. True when any did. */
+function trimEnds(p, head = true) {
+  let did = false;
+  const strip = (runs, re, back) => {
+    for (const r of runs) {
+      const cs = [...r.childNodes].filter((c) => c.nodeName === 'w:t' || c.nodeName === 'w:tab');
+      for (const c of back ? cs.reverse() : cs) {
+        if (c.nodeName === 'w:tab') { r.removeChild(c); did = true; continue; }
+        const t = c.textContent.replace(re, ''); if (t !== c.textContent) { c.textContent = t; did = true; }
+        if (t) return;
+      }
+    }
+  };
+  if (head) strip(lookRuns(p), /^\s+/, false);
+  strip(lookRuns(p).reverse(), /\s+$/, true);
+  return did;
+}
+
+/*
+  The Sub line: centred on the whole width of the page (the user, 9 Dec: "ALWAYS straight line or single row", "align
+  centre", on Giri Pushp's "SUB: AMC PROPOSAL FOR BIOMEDICAL / EQUIPMENT", pushed right by an indent and spaces, its
+  second row starting at the margin). Its own indents and the spaces or tabs around it go and a Shift+Enter in it
+  becomes a space, so the first row takes as much as the width holds. Its size stays ("dont reduce size, max extend if
+  extend again make it in 2nd row and align centre"): a longer subject goes on to a second row, centred too. Each
+  quotation, as the subject is typed. True when something changed.
+*/
+async function subLine(doc, L, p) {
+  let changed = false;
+  for (const b of [...all(p, 'w:br'), ...all(p, 'w:cr')]) {
+    if (inArt(b) || /^(page|column)$/.test(b.getAttribute('w:type') ?? '')) continue;
+    const t = doc.createElementNS(W, 'w:t'); t.setAttributeNS(XS, 'xml:space', 'preserve'); t.textContent = ' ';
+    b.parentNode.replaceChild(t, b); changed = true;
+  }
+  if (!lookRuns(p).some((r) => textOf(r).trim())) return changed;
+  const ppr = paraProps(doc, p);
+  const jc = own(doc, ppr, 'w:jc', PPR_ORDER);
+  if (jc.getAttribute('w:val') !== 'center') { jc.setAttributeNS(W, 'w:val', 'center'); changed = true; }
+  const ind = indentOf(L, p);
+  if (ind.left || ind.first || rightIndent(L, p)) {
+    const el = own(doc, ppr, 'w:ind', PPR_ORDER);
+    for (const a of [...el.attributes]) el.removeAttribute(a.name);
+    for (const a of ['w:left', 'w:right', 'w:firstLine']) el.setAttributeNS(W, a, '0');
+    changed = true;
+  }
+  if (trimEnds(p)) changed = true;
+  return changed;
+}
+
+/*
+  A sentence split by an Enter is one paragraph again (the user, 9 Dec: "is this rectified?", on Manima's "… Thanking you
+  and" / "assuring you of our best services always, we remain."): a line ending in "and", "or", "to", "of", "the"…
+  with the next line starting with a small letter. Never list items, pictures, page or section breaks. Returns how many.
+*/
+const CONNECTOR = /(?:^|\s)(?:and|or|&|to|of|for|with|the|our|your|we|in|on|by|at)\s*$/i;
+function joinSplit(doc) {
+  const body = all(doc, 'w:body')[0]; if (!body) return 0;
+  const listed = (p) => kids(kids(p, 'w:pPr')[0], 'w:numPr').length > 0;
+  const nextP = (p) => { let x = p.nextSibling; while (x && x.nodeType !== 1) x = x.nextSibling; return x?.nodeName === 'w:p' ? x : null; };
+  let n = 0;
+  for (const a of kids(body, 'w:p')) {
+    for (let k = 0; k < 5 && a.parentNode; k++) {
+      const b = nextP(a); if (!b) break;
+      const ta = lookText(a); const tb = lookText(b);
+      if (!ta.trim() || !CONNECTOR.test(ta) || !/^\s*[a-z]/.test(tb)) break;
+      if ([a, b].some((p) => hasArt(p) || pageBreakIn(p) || listed(p))) break;
+      const lastT = all(a, 'w:t').filter((t) => !inArt(t) && t.textContent).pop();
+      if (lastT && !/\s$/.test(lastT.textContent) && !/^\s/.test(tb)) { lastT.textContent += ' '; lastT.setAttributeNS(XS, 'xml:space', 'preserve'); }
+      for (const c of [...b.childNodes]) if (c.nodeName !== 'w:pPr') a.appendChild(c);
+      b.parentNode.removeChild(b);
+      trimEnds(a, false);
+      n++;
+    }
+  }
+  return n;
+}
+
+export async function standardLook(file) {
+  const zip = await JSZip.loadAsync(file);
+  const doc = parse(await zip.file('word/document.xml')?.async('string') ?? '<x/>');
+  const body = all(doc, 'w:body')[0];
+  if (!body) return { file, changed: 0 };
+  const L = await looksOf(zip);
+  const look = (r, p) => lookOf(L, r, p);
+  let changed = 0;
+  const rightOf = (p) => rightIndent(L, p);
+
+  /** A run to Times New Roman (unless a symbol font) and to this size (null: its own). */
+  const setRun = (r, p, pt) => {
+    const was = look(r, p); let rpr = null;
+    if (was.fam !== STD_FONT && !SYMBOL_FONT.test(was.fam)) { rpr = runProps(doc, r); setFont(doc, rpr); changed++; }
+    if (pt != null && was.size !== pt) { setSize(doc, rpr ?? runProps(doc, r), pt); changed++; }
+  };
+  /** The paragraph's own mark (list numbers, the line's height) the same. */
+  const setMark = (p, pt) => {
+    const ppr = paraProps(doc, p); const was = lookOf(L, ppr, p);
+    const font = was.fam !== STD_FONT && !SYMBOL_FONT.test(was.fam); const size = pt != null && was.size !== pt;
+    if (!font && !size) return;
+    const rpr = own(doc, ppr, 'w:rPr', PPR_ORDER);
+    if (font) setFont(doc, rpr);
+    if (size) setSize(doc, rpr, pt);
+    changed++;
+  };
+  /** Line spacing above 1.15 (auto) to 1.15, set on the paragraph itself. */
+  const spacing = (p) => {
+    for (const ppr of pprOf(L, p)) {
+      const s = kids(ppr, 'w:spacing')[0]; const line = s?.getAttribute('w:line'); if (!line) continue;
+      if ((s.getAttribute('w:lineRule') || 'auto') !== 'auto' || Number(line) <= 276) return;
+      const own0 = own(doc, paraProps(doc, p), 'w:spacing', PPR_ORDER);
+      own0.setAttributeNS(W, 'w:line', '276'); own0.setAttributeNS(W, 'w:lineRule', 'auto'); changed++;
+      return;
+    }
+  };
+  /** The widest word (points), across runs; Word breaks only at spaces and after a hyphen. */
+  const widest = async (p, runs) => {
+    let max = 0; let cur = 0;
+    for (const r of runs) {
+      const lk = look(r, p);
+      for (const c of r.childNodes) {
+        if (c.nodeName !== 'w:t') { if (/^w:(tab|br|cr)$/.test(c.nodeName)) cur = 0; continue; }
+        for (const part of c.textContent.split(/(\s+)/)) {
+          if (!part) continue;
+          if (/^\s+$/.test(part)) { cur = 0; continue; }
+          for (const bit of part.split(/(?<=-)/)) { cur += await widthOf(lk, bit); max = Math.max(max, cur); if (bit.endsWith('-')) cur = 0; }
+        }
+      }
+    }
+    return max;
+  };
+  /** The longest row of spaces in the line, shorter by enough to take back `over` points. */
+  const trim = async (p, over) => {
+    let best = null;
+    for (const r of lookRuns(p)) for (const t of kids(r, 'w:t')) for (const m of t.textContent.matchAll(/ {2,}/g)) if (!best || m[0].length > best.m[0].length) best = { r, t, m };
+    if (!best) return false;
+    const sp = (await widthOf(look(best.r, p), ' ')) || 3;
+    const cut = Math.min(best.m[0].length - 1, Math.max(1, Math.ceil(over / sp)));
+    const s = best.t.textContent;
+    best.t.textContent = s.slice(0, best.m.index) + ' '.repeat(best.m[0].length - cut) + s.slice(best.m.index + best.m[0].length);
+    changed++;
+    return true;
+  };
+
+  const para = async (p) => {
+    const runs = lookRuns(p); const text = runs.map(textOf).join('');
+    if (!text.trim() || inArt(p)) return;
+    const worded = runs.filter((r) => textOf(r).trim());
+    const was = worded.map((r) => look(r, p));
+    const sub = SUB_LINE.test(text);
+    const lined = !sub && / {3,}/.test(text) && !all(p, 'w:br').some((b) => !inArt(b)) && !all(p, 'w:cr').length;
+    const before = lined ? await layout(L, p) : null;
+    const heading = !sub && text.trim().split(/\s+/).length <= 8 && Math.max(...was.map((x) => x.size)) >= 13
+      && (was.every((x) => x.bold) || (/[A-Z]/.test(text) && text === text.toUpperCase()));
+    const pt = sub || heading ? 14 : 12;
+    for (const r of runs) setRun(r, p, pt);
+    if (sub) {
+      for (const r of worded) if (!look(r, p).bold) { own(doc, runProps(doc, r), 'w:b', RPR_ORDER).removeAttribute('w:val'); changed++; }
+      if (!runs.some(underlined)) for (const r of runs) { own(doc, runProps(doc, r), 'w:u', RPR_ORDER).setAttributeNS(W, 'w:val', 'single'); changed++; }
+    }
+    setMark(p, pt);
+    if (sub && await subLine(doc, L, p)) changed++;
+    spacing(p);
+    if (before && !before.broken) {
+      const room = L.width - rightOf(p);
+      if ((await inkEnd(before)) <= room + 0.5) {
+        let after = await layout(L, p);
+        for (let k = 0; k < 40; k++) {
+          const over = (await inkEnd(after)) - room; if (over <= 0) break;
+          if (!(await trim(p, over + 0.5))) break;
+          after = await layout(L, p);
+        }
+      }
+    }
+  };
+
+  const table = async (tbl, top) => {
+    const price = STD_PRICE.test(kids(tbl, 'w:tr').slice(0, 2).map(textOf).join(' '));
+    const rooms = new Map([tbl, ...all(tbl, 'w:tbl')].flatMap((t) => [...cellRoom(t)]));
+    for (const p of all(tbl, 'w:p')) {
+      if (inArt(p)) continue;
+      const runs = lookRuns(p); if (!runs.some((r) => textOf(r).trim())) continue;
+      const was = runs.map((r) => look(r, p).size);
+      const pt = price ? null : top ? 12 : 10;
+      for (const r of runs) setRun(r, p, pt);
+      const room = rooms.get(up(p, 'w:tc'));
+      if (room > 0) {
+        const ind = indentOf(L, p);
+        const avail = room - Math.max(ind.left, ind.left + ind.first, 0) - rightOf(p);
+        const wide = await widest(p, runs);
+        if (avail > 0 && wide > avail + 0.25) {
+          const k = avail / wide;
+          runs.forEach((r, i) => {
+            const now = look(r, p).size; const floor = Math.max(7, Math.min(now, was[i]) - 1.5);
+            const s = Math.max(floor, Math.floor(now * k * 2) / 2);
+            if (s < now) { setSize(doc, runProps(doc, r), s); changed++; }
+          });
+        }
+      }
+      setMark(p, pt ?? look(runs.find((r) => textOf(r).trim()), p).size);
+    }
+  };
+
+  const blocks = [];
+  const walk = (el) => { for (const c of el.childNodes) { if (c.nodeName === 'w:p' || c.nodeName === 'w:tbl') blocks.push(c); else if (/^w:(sdt|sdtContent|customXml|ins|moveTo)$/.test(c.nodeName)) walk(c); } };
+  walk(body);
+  let top = blocks.some((b) => b.nodeName === 'w:p' && SUB_LINE.test(lookText(b)));
+  for (const b of blocks) {
+    if (b.nodeName === 'w:tbl') { await table(b, top); continue; }
+    if (SUB_LINE.test(lookText(b))) top = false;
+    await para(b);
+  }
+  changed += joinSplit(doc);
+  if (!changed) return { file, changed };
+
+  // List numbers in the same font, at their paragraph's size (bullets keep their symbol font).
+  const numFile = zip.file('word/numbering.xml');
+  if (numFile) {
+    const nd = parse(await numFile.async('string')); let n = 0;
+    for (const lvl of all(nd, 'w:lvl')) {
+      if (/^(bullet|none)$/.test(kids(lvl, 'w:numFmt')[0]?.getAttribute('w:val') ?? '')) continue;
+      const rpr = kids(lvl, 'w:rPr')[0]; if (!rpr) continue;
+      const f = kids(rpr, 'w:rFonts')[0];
+      if (f && !SYMBOL_FONT.test(f.getAttribute('w:ascii') ?? '') && f.getAttribute('w:ascii') !== STD_FONT) { setFont(nd, rpr); n++; }
+      for (const t of ['w:sz', 'w:szCs']) for (const x of kids(rpr, t)) { rpr.removeChild(x); n++; }
+    }
+    if (n) zip.file('word/numbering.xml', new XMLSerializer().serializeToString(nd));
+  }
+  // Where Word last broke the pages was for the old look: Word works them out again, and so does the PDF.
+  for (const x of all(doc, 'w:lastRenderedPageBreak')) x.parentNode.removeChild(x);
+  zip.file('word/document.xml', new XMLSerializer().serializeToString(doc));
+  const blob = await zip.generateAsync({ type: 'blob', mimeType: DOCX, compression: 'DEFLATE', compressionOptions: { level: 6 } });
+  return { file: new File([blob], file.name, { type: DOCX }), changed };
+}
+
 /* ---------- Filling ---------- */
 
 /**
  * Fill a template: v = { f: {key: value}, items: [{[fieldKey]: text, price}], rows: [[cells]], gst, lump }.
  * Returns the filled .docx with the yellow and Word's comments taken away.
  */
+/*
+  The covering letter on a page of its own (the user, 9 Dec: "after this anything comes is in next page"): after the
+  letter's sign-off ("With Regards,", the seal, "Cyrix Healthcare Pvt Ltd"), what follows starts a new page, in the Word
+  file and so in the PDF drawn from it. The empty lines under the sign-off only pushed the next part down; they go, so none
+  run over onto a page of their own (Giri Pushp's ten). Nothing after the sign-off, or a break already there: left as is.
+*/
+const CLOSING = /^\s*((with\s+)?((best|warm|kind)\s+)?regards|thanks\s*(&|and)\s*regards|yours\s+(truly|faithfully|sincerely))\s*,?\s*$/i;
+const hasArt = (p) => ['w:drawing', 'w:pict', 'w:object'].some((t) => all(p, t).length > 0);
+const pageBreakIn = (p) => all(p, 'w:sectPr').length > 0 || all(p, 'w:br').some((x) => x.getAttribute('w:type') === 'page')
+  || kids(kids(p, 'w:pPr')[0], 'w:pageBreakBefore').some((x) => !/^(0|false|off)$/i.test(x.getAttribute('w:val') ?? ''));
+const bareLine = (p) => !textOf(p).trim() && !hasArt(p) && !pageBreakIn(p) && !['w:fldSimple', 'w:fldChar'].some((t) => all(p, t).length > 0)
+  && all(p, 'w:bookmarkStart').every((x) => all(p, 'w:bookmarkEnd').some((e) => e.getAttribute('w:id') === x.getAttribute('w:id')));
+function letterOwnPage(doc) {
+  const body = all(doc, 'w:body')[0]; if (!body) return;
+  const els = [...body.childNodes].filter((n) => n.nodeType === 1);
+  const mark = (n) => !['w:p', 'w:tbl', 'w:sdt', 'w:sectPr'].includes(n.nodeName); // bookmarks and the like between
+  let i = els.findIndex((n) => n.nodeName === 'w:p' && CLOSING.test(textOf(n)));
+  if (i < 0) return;
+  // The seal and the space down to the name (lines without words), then the name lines.
+  i += 1; let gap = 0;
+  while (i < els.length && (mark(els[i]) || (els[i].nodeName === 'w:p' && !textOf(els[i]).trim()))) {
+    if (!mark(els[i]) && (pageBreakIn(els[i]) || ++gap > 12)) return;
+    i += 1;
+  }
+  let names = 0;
+  while (i < els.length && els[i].nodeName === 'w:p' && textOf(els[i]).trim()) { if (pageBreakIn(els[i]) || ++names > 4) return; i += 1; }
+  if (!names) return;
+  // The empty lines under it, then the next part.
+  const pad = [];
+  for (; i < els.length; i += 1) {
+    const n = els[i];
+    if (mark(n)) continue;
+    if (n.nodeName === 'w:sectPr') return;
+    if (n.nodeName !== 'w:p' || textOf(n).trim() || hasArt(n)) break;
+    if (pageBreakIn(n)) return;
+    pad.push(n);
+  }
+  const next = els[i]; const first = next && (next.nodeName === 'w:p' ? next : all(next, 'w:p')[0]);
+  if (!first || pageBreakIn(first)) return;
+  for (const p of pad) if (bareLine(p)) p.parentNode.removeChild(p);
+  // "Page break before" on its first line (a table's first row: Word moves the table), in Word's own order in the pPr.
+  let ppr = kids(first, 'w:pPr')[0];
+  if (!ppr) { ppr = doc.createElementNS(W, 'w:pPr'); first.insertBefore(ppr, first.firstChild); }
+  for (const x of kids(ppr, 'w:pageBreakBefore')) ppr.removeChild(x);
+  const at = [...ppr.childNodes].find((c) => c.nodeType === 1 && !['w:pStyle', 'w:keepNext', 'w:keepLines'].includes(c.nodeName));
+  ppr.insertBefore(doc.createElementNS(W, 'w:pageBreakBefore'), at ?? null);
+}
+
 export async function fillYellow(file, Y0, v) {
   const Y = markWorked(Y0);
   const zip = await JSZip.loadAsync(file);
@@ -1764,6 +2129,20 @@ export async function fillYellow(file, Y0, v) {
     }
     for (const h of holds) if (h) await rebuildPlace(L, doc, h).catch(() => {});
     if (name === 'word/document.xml' && Array.isArray(v.terms)) fillTerms(doc, v.terms, v.termsOrig);
+    // The subject line ends without a full stop (the user, 9 Dec: "IN quotation full stop not needed"): "Sub: Quotation
+    // for Spare." is written "Sub: Quotation for Spare". Only a letter's own line ("Sub:", "Subject:", "Sub -"), never a
+    // table's "Sub-total".
+    if (name === 'word/document.xml') {
+      for (const p of all(doc, 'w:p')) {
+        if (p.parentNode?.nodeName !== 'w:body' || !/^\s*sub(?:ject)?\s*(?::|\.\s|[-–]\s)/i.test(textOf(p))) continue;
+        const ts = all(p, 'w:t').filter((x) => x.textContent.trim());
+        const last = ts[ts.length - 1];
+        if (last && /\.\s*$/.test(last.textContent)) last.textContent = last.textContent.replace(/\.\s*$/, '');
+        await subLine(doc, L, p).catch(() => false);
+      }
+      joinSplit(doc);
+      letterOwnPage(doc);
+    }
     // The yellow and Word's comments taken away.
     for (const h of all(doc, 'w:highlight')) if (h.getAttribute('w:val') === 'yellow') h.parentNode.removeChild(h);
     for (const x of all(doc, 'w:shd')) if (/^ffff00$/i.test(x.getAttribute('w:fill') ?? '') && x.parentNode.nodeName === 'w:rPr') x.parentNode.removeChild(x);

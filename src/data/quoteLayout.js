@@ -165,18 +165,23 @@ export async function readLayout(file, { asIs = false } = {}) {
   const sects = [...doc.getElementsByTagName('w:sectPr')];
   let breakNext = false;
   const runText = (p) => {
-    let t = ''; let bold = 0; let all = 0; let size = null; let pageBreak = false; let wordPage = false; const fonts = {};
+    let t = ''; let bold = 0; let under = 0; let letters = 0; let all = 0; let size = null; let pageBreak = false; let wordPage = false; const fonts = {};
     const pStyle = attr(kid(kid(p, 'w:pPr'), 'w:pStyle'), 'w:val');
     const walk = (n) => {
       for (const c of n.childNodes ?? []) {
         const nm = c.nodeName;
-        if (nm === 'mc:Fallback' || nm === 'w:instrText' || nm === 'w:drawing' || nm === 'w:pict' || nm === 'w:delText') continue;
+        // The paragraph's own settings are not its words: its tab stops (<w:tabs><w:tab …/>) once read as a typed tab put
+        // two spaces before "Date:" (the user, 9 Dec: "date space is there").
+        if (nm === 'w:pPr' || nm === 'mc:Fallback' || nm === 'w:instrText' || nm === 'w:drawing' || nm === 'w:pict' || nm === 'w:delText') continue;
         // Word's own page start when it last laid the file out, before any of the paragraph's words.
         if (nm === 'w:lastRenderedPageBreak') { if (!t.trim()) wordPage = true; continue; }
         if (nm === 'w:t') {
           t += c.textContent; all += c.textContent.length;
           const rpr = kid(c.parentNode, 'w:rPr'); const b = kid(rpr, 'w:b');
           if (b && attr(b, 'w:val') !== '0' && attr(b, 'w:val') !== 'false') bold += c.textContent.length;
+          // Underlined as Word draws it (the subject line; the user, 9 Dec: "need underline like this").
+          const seen = c.textContent.replace(/\s/g, '').length; letters += seen;
+          const u = kid(rpr, 'w:u'); if (u && !['none', '0', 'false'].includes(attr(u, 'w:val') ?? 'single')) under += seen;
           const s = attr(kid(rpr, 'w:sz'), 'w:val'); if (s && size == null && c.textContent.trim()) size = num(s) / 2;
           const fam = fontIn(rpr) ?? styleFont(attr(kid(rpr, 'w:rStyle'), 'w:val')) ?? styleFont(pStyle) ?? docFont;
           const n = c.textContent.trim().length; fonts[fam] = (fonts[fam] ?? 0) + n; fontUse[fam] = (fontUse[fam] ?? 0) + n;
@@ -187,7 +192,7 @@ export async function readLayout(file, { asIs = false } = {}) {
     };
     walk(p);
     const f = Object.entries(fonts).sort((x, y) => y[1] - x[1])[0]?.[0] ?? null;
-    return { t: clean(t), bold: all > 0 && bold / all > 0.6, size, pageBreak, wordPage, f };
+    return { t: clean(t), bold: all > 0 && bold / all > 0.6, under: letters > 0 && under / letters > 0.6, size, pageBreak, wordPage, f };
   };
   const pBlock = (p) => {
     const ppr = kid(p, 'w:pPr');
@@ -216,9 +221,21 @@ export async function readLayout(file, { asIs = false } = {}) {
         else { const c = numAbs[id] ?? id; counters[c] = (counters[c] ?? (absStart[numAbs[id]] ?? 1) - 1) + 1; n = f === 'lowerLetter' ? `${String.fromCharCode(96 + counters[c])})` : `${counters[c]}.`; }
       }
     }
-    const b = { k: 'p', t: r.t, ...(r.f ? { f: r.f } : {}), ...(r.bold ? { b: 1 } : {}), ...(r.size && r.size !== dflt.s ? { s: Math.max(7, Math.min(r.size, 40)) } : {}),
+    // A paragraph's own indents as Word sets them (the user, 9 Dec: "before please 1 space is there"): left and the first
+    // line's, negative ones too (the right one is left out: our fonts are near Word's, not the same, and a narrower line
+    // broke "and" onto a line of its own in QTN046's closing paragraph). Word pulls "  Please find…" and "  Greetings…" left by a hanging indent, so their
+    // two typed spaces only line them up with the paragraphs around; without the pull the spaces showed.
+    let own = {};
+    if (ind && !(n && listAt)) {
+      const left = num(attr(ind, 'w:left') ?? attr(ind, 'w:start'));
+      const first = attr(ind, 'w:hanging') != null ? -num(attr(ind, 'w:hanging')) : num(attr(ind, 'w:firstLine'));
+      const i = Math.max(3 - page.ml, Math.min(left / TW, 30)); // never past the paper's edge
+      const fl = Math.max(3 - page.ml - i, Math.min(first / TW, 30));
+      own = { ...(Math.abs(i) > 0.05 ? { i: r2(i) } : {}), ...(Math.abs(fl) > 0.05 ? { fl: r2(fl) } : {}) };
+    }
+    const b = { k: 'p', t: r.t, ...(r.f ? { f: r.f } : {}), ...(r.bold ? { b: 1 } : {}), ...(r.under ? { u: 1 } : {}), ...(r.size && r.size !== dflt.s ? { s: Math.max(7, Math.min(r.size, 40)) } : {}),
       ...(jc === 'center' || jc === 'right' ? { al: jc } : {}), ...(n ? { n } : {}),
-      ...(n && listAt ? listAt : ind && num(attr(ind, 'w:left')) > 200 ? { i: r2(Math.min(num(attr(ind, 'w:left')) / TW, 30)) } : {}),
+      ...(n && listAt ? listAt : own),
       ...(after != null ? { a: r2(Math.min(after / TW, 8)) } : {}),
       ...(before ? { bf: r2(Math.min(before / TW, 8)) } : {}),
       ...(lineSp && lineOf(lineSp) != null ? { lm: lineOf(lineSp) } : lineSp ? { lm: 1 } : {}) };
@@ -244,7 +261,11 @@ export async function readLayout(file, { asIs = false } = {}) {
     const border = bd ? ['w:top', 'w:insideH', 'w:insideV', 'w:left'].some((n) => line(bd.getElementsByTagName(n)[0]))
       : [...tbl.getElementsByTagName('w:tcBorders')].some((b) => [...b.childNodes].some((c) => line(c)));
     const total = grid.reduce((s, w) => s + w, 0) || 1;
-    return { rows, cw: grid.map((w) => r2(w / total)), wd: r2(total / TW), border };
+    // "Page break before" on its first line: the table starts a new page, as Word moves it (the covering letter's own
+    // page, 9 Dec).
+    const p0 = tbl.getElementsByTagName('w:p')[0]; const pb = kid(kid(p0, 'w:pPr'), 'w:pageBreakBefore');
+    const br = pb && !/^(0|false|off)$/i.test(attr(pb, 'w:val') ?? '') ? { br: 1 } : {};
+    return { rows, cw: grid.map((w) => r2(w / total)), wd: r2(total / TW), border, ...br };
   };
   const drawings = async (el) => {
     const out = [];
@@ -498,6 +519,7 @@ export async function makeLayoutPdf(q, layout, img) {
     const s = b.s ?? D.s; const lm = b.lm ?? D.lm; const after = b.a ?? D.a; font(b.b, s, b.f);
     y += b.bf ?? 0;
     const gap = b.n ? (b.ng ?? 6) : 0; const x0 = L + (b.i ?? 0) + gap; const w = CW - (b.i ?? 0) - gap;
+    const fl = b.n ? 0 : (b.fl ?? 0); // the first line's own indent: out to the left when Word hangs it
     const raw = fill(b.t);
     if (!raw.trim()) { if (y + LH(s, lm) > BOTTOM) newPage(); else y += LH(s, lm) + after; return; }
     // "Date: …            Ref: …" on one line: the left part left, the right part right.
@@ -508,12 +530,34 @@ export async function makeLayoutPdf(q, layout, img) {
       y += LH(s, lm) + after; return;
     }
     inked = true;
-    const lines = raw.replace(/\t/g, '  ').split('\n').flatMap((ln) => pdf.splitTextToSize(ln.replace(/ {3,}/g, '  '), w));
-    lines.forEach((ln, k) => {
+    // The first line wrapped at its own width (a hanging or first-line indent), the rest at the paragraph's.
+    const firstFit = (str, width) => {
+      if (pdf.getTextWidth(str) <= width) return [str, ''];
+      let cut = -1;
+      for (let i = str.indexOf(' ', 1); i > 0; i = str.indexOf(' ', i + 1)) { if (pdf.getTextWidth(str.slice(0, i)) <= width) cut = i; else break; }
+      if (cut < 0) { const one = pdf.splitTextToSize(str, width)[0] ?? str; return [one, str.slice(one.length)]; }
+      return [str.slice(0, cut), str.slice(cut + 1)];
+    };
+    const lines = raw.replace(/\t/g, '  ').split('\n').flatMap((ln0, si) => {
+      const ln = ln0.replace(/ {3,}/g, '  ');
+      if (si > 0 || !fl) return pdf.splitTextToSize(ln, w).map((t1) => ({ t: t1, d: 0 }));
+      const [head, rest] = firstFit(ln, w - fl);
+      return [{ t: head, d: fl }, ...(rest.trim() ? pdf.splitTextToSize(rest.replace(/^ +/, ''), w).map((t1) => ({ t: t1, d: 0 })) : [])];
+    });
+    lines.forEach(({ t: ln, d }, k) => {
       if (y + LH(s) > BOTTOM) newPage();
       if (k === 0 && b.n) pdf.text(b.n, L + (b.i ?? 0), y + LH(s) * 0.8);
-      const xa = b.al === 'center' ? L + CW / 2 : b.al === 'right' ? L + CW : x0;
-      pdf.text(ln, xa, y + LH(s) * 0.8, b.al ? { align: b.al } : undefined);
+      // Centred between the paragraph's indents, as Word centres it.
+      const xa = b.al === 'center' ? x0 + d + (w - d) / 2 : b.al === 'right' ? x0 + w : x0 + d;
+      const base = y + LH(s) * 0.8;
+      pdf.text(ln, xa, base, b.al ? { align: b.al } : undefined);
+      if (b.u && ln.trim()) {
+        // Under the words only, as Word underlines them: not the spaces typed before them, nor after.
+        const whole = pdf.getTextWidth(ln); const x1 = b.al === 'center' ? xa - whole / 2 : b.al === 'right' ? xa - whole : xa;
+        const from = x1 + pdf.getTextWidth(/^\s*/.exec(ln)[0]); const dy = s * 0.3528 * 0.13;
+        pdf.setDrawColor(17, 17, 17); pdf.setLineWidth(Math.max(0.2, s * 0.3528 * 0.06));
+        pdf.line(from, base + dy, from + pdf.getTextWidth(ln.trim()), base + dy);
+      }
       y += LH(s, lm);
     });
     y += after;
@@ -523,14 +567,17 @@ export async function makeLayoutPdf(q, layout, img) {
   const grid = (rows, cw, wd, border, opts = {}) => {
     const tw = Math.min(wd || CW, CW + 6); const xs = cw.reduce((a, w) => [...a, a[a.length - 1] + w * tw], [L]);
     pdf.setDrawColor(0, 0, 0); pdf.setLineWidth(0.25);
-    const drawRow = (cells, bold) => {
-      const PAD = 1.4; const s0 = opts.size ?? 9.5;
-      const s = cells.find((c) => c.s)?.s ?? s0; // the row in its cells' own size, as in Word
+    const PAD = 1.4;
+    const measure = (cells, bold) => {
+      const s = cells.find((c) => c.s)?.s ?? opts.size ?? 9.5; // the row in its cells' own size, as in Word
       let ci = 0;
       const placed = cells.map((c) => { const from = ci; ci += c.span ?? 1; return { ...c, x: xs[from], w: xs[Math.min(ci, xs.length - 1)] - xs[from] }; });
       font(false, s);
       const wrapped = placed.map((c) => { font(bold || c.b, s, c.f); return pdf.splitTextToSize(fill(c.t), Math.max(c.w - PAD * 2, 4)); });
-      const h = Math.max(...wrapped.map((l) => l.length), 1) * LH(s) + 1.6;
+      return { s, placed, wrapped, h: Math.max(...wrapped.map((l) => l.length), 1) * LH(s) + 1.6 };
+    };
+    const drawRow = (cells, bold) => {
+      const { s, placed, wrapped, h } = measure(cells, bold);
       if (y + h > BOTTOM) { newPage(); if (opts.head) drawRow(opts.head, true); }
       placed.forEach((c, i) => {
         font(bold || c.b, s, c.f);
@@ -540,6 +587,12 @@ export async function makeLayoutPdf(q, layout, img) {
       });
       y += h;
     };
+    // The first row (the headings) never alone at the foot of a page: it goes to the next page with the row under it (St
+    // Vincent's price table, the user, 9 Dec; Word itself started that table on page 2).
+    if (rows.length > 1 && y > TOP + 1) {
+      const two = measure(rows[0], !!opts.head).h + measure(rows[1], false).h;
+      if (y + two > BOTTOM && TOP + two <= BOTTOM) newPage();
+    }
     rows.forEach((r, i) => drawRow(r, opts.head && i === 0)); inked = true;
     y += 3;
   };
