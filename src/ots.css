@@ -22,6 +22,14 @@
 }
 .ots-as button[aria-pressed='true'] { background: var(--role); border-color: var(--role); color: var(--role-ink); }
 .ots-as button:disabled { opacity: 0.6; cursor: default; }
+/* A role with something waiting: a ring in its colour and the count (the user, 10 Dec, for demos). */
+.ots-as button[data-waiting] { border-color: var(--role); box-shadow: 0 0 0 2px color-mix(in srgb, var(--role) 35%, transparent); }
+.ots-as-n {
+  display: inline-grid; place-items: center; min-width: 17px; height: 17px; margin: -2px 0 -2px 6px; padding: 0 5px;
+  border-radius: 999px; font-size: 11px; font-weight: 800; line-height: 1; vertical-align: middle;
+  background: var(--role); color: var(--role-ink);
+}
+.ots-as button[aria-pressed='true'] .ots-as-n { background: var(--role-ink); color: var(--role); }
 
 /* Type of service: four in a row, two by two on a phone. */
 /* Two by two; four in a row only when each has room for its icon and name on one line ("Asset scoping" broke in two). */

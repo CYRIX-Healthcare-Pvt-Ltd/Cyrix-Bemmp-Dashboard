@@ -38,6 +38,17 @@ const RAISES = ['sales_engineer', 'sales_coordinator'];
 const sparesMine = (r) => (r.spares ?? []).filter((x) => x.mine && !x.done);
 const isMine = (r) => (r.mine && !r.done) || sparesMine(r).length > 0;
 const isWaiting = (r) => (r.mine && !r.done && !r.accepted_at) || sparesMine(r).some((x) => !x.accepted_at);
+/** What waits in each role: open OTS steps and their spares' steps, for Test as (the user, 10 Dec: "in which role it is
+    pending, highligh it so in demo it is easy"). */
+const waitingByRole = (list) => {
+  const n = {};
+  const add = (role) => { if (role) n[role] = (n[role] ?? 0) + 1; };
+  for (const r of list ?? []) {
+    if (!r.done) add(roleOfStep(r.step));
+    for (const x of r.spares ?? []) if (!x.done) add(qtRoleOf(x.step));
+  }
+  return n;
+};
 
 function tabsFor(me) {
   const t = [{ id: 'requests', label: 'Requests', short: 'Requests' }];
@@ -60,15 +71,21 @@ export default function OtsApp({ me: meIn, qtMe, profile, narrow, switcher, onSi
   const [list, setList] = useState(null);
   const [failed, setFailed] = useState(null);
   const [openId, setOpenId] = useState(() => new URLSearchParams(window.location.search).get('ots'));
-  const [spareId, setSpareId] = useState(null);
+  const [spareId, setSpareId] = useState(() => new URLSearchParams(window.location.search).get('qr'));
   const [toast, setToast] = useState(null);
   const [now, setNow] = useState(Date.now());
   const [view, setView] = useState(null);
 
   const reload = useCallback(() => {
     const [from, to] = periodRange(period);
+    // Test as may have been changed on another device: the pills follow the role the server has.
+    if (meIn?.test) loadOtsMe().then((m) => { if (m) setMe((o) => (o.role === m.role ? o : m)); }).catch(() => {});
     return loadList(from, to).then((l) => { setList(l ?? []); setFailed(null); }).catch((e) => setFailed(e.message));
-  }, [period]);
+  }, [period, meIn?.test]);
+  useEffect(() => {
+    setView(null);
+    if (!tabsFor(me).some((x) => x.id === tab)) setTab('requests');
+  }, [me.role]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     reload();
@@ -89,8 +106,10 @@ export default function OtsApp({ me: meIn, qtMe, profile, narrow, switcher, onSi
     setOpenId(id); setSpareId(spare);
     const u = new URL(window.location.href);
     if (id) u.searchParams.set('ots', id); else u.searchParams.delete('ots');
+    if (id && spare) u.searchParams.set('qr', spare); else u.searchParams.delete('qr');
     window.history.replaceState(null, '', u);
   };
+  const openSpare = (spare) => open(openId, spare);
 
   // A test login plays each role in turn (0112: ots_test_as).
   const [switching, setSwitching] = useState(false);
@@ -108,9 +127,11 @@ export default function OtsApp({ me: meIn, qtMe, profile, narrow, switcher, onSi
 
   const tabs = tabsFor(me);
   const mine = list?.filter(isMine) ?? [];
+  const waiting = useMemo(() => waitingByRole(list), [list]);
   const acts = me.role !== 'viewer' && (me.role !== 'sales_engineer' || mine.length > 0);
-  // The tracker's sheet of a spare: the tracker profile, a test login's Sales role in place of its tracker role.
-  const qtUser = useMemo(() => ({ ...(qtMe ?? {}), id: qtMe?.id ?? me.id, role: me.test && RAISES.includes(me.role) ? me.role : qtMe?.role ?? me.role }), [qtMe, me]);
+  // The tracker's sheet of a spare: the tracker profile, with a test login's Test as role in place of its tracker role
+  // (0115: Henry - Test plays every role, Purchase and PV included).
+  const qtUser = useMemo(() => ({ ...(qtMe ?? {}), id: qtMe?.id ?? me.id, role: me.test ? me.role : qtMe?.role ?? me.role }), [qtMe, me]);
   const sub = `OTS · ${ROLE_NAME[me.role] ?? ''}${list && acts ? ` · ${mine.length} to do` : ''}`;
   const done = (msg) => { setToast(msg); reload(); };
 
@@ -124,7 +145,7 @@ export default function OtsApp({ me: meIn, qtMe, profile, narrow, switcher, onSi
                  roleLabel={ROLE_NAME[me.role] ?? null} showAccountControls={!narrow} />
         <div className="work">
           {toast && <div className="mt-toast" role="status">{toast}</div>}
-          {me.test && <TestAs role={me.role} busy={switching} onChange={switchRole} />}
+          {me.test && <TestAs role={me.role} waiting={waiting} busy={switching} onChange={switchRole} />}
           {failed ? (
             <div className="status-msg">
               <p>OTS could not load just now.</p>
@@ -142,7 +163,7 @@ export default function OtsApp({ me: meIn, qtMe, profile, narrow, switcher, onSi
         </div>
       </div>
       {openId && <Sheet key={`${openId}-${me.role}`} id={openId} me={me} now={now} onClose={() => open(null)} onChanged={done}
-                        qtUser={qtUser} profile={profile} spareId={spareId} onSpare={setSpareId}
+                        qtUser={qtUser} profile={profile} spareId={spareId} onSpare={openSpare}
                         onFinished={() => { open(null); reload(); }} />}
     </div>
   );
@@ -314,13 +335,19 @@ const hay = (r) => [r.no, r.hospital, r.district, r.state, r.equipment, r.make, 
 const matches = (r, q) => q.trim().toLowerCase().split(/\s+/).filter(Boolean).every((w) => hay(r).includes(w));
 
 /** The row a test login switches roles in (test logins only). */
-function TestAs({ role, busy, onChange }) {
+function TestAs({ role, waiting = {}, busy, onChange }) {
   return (
     <div className="ots-as" role="group" aria-label="Test as">
       <span className="ots-as-label">Test as</span>
-      {ROLES.map(([id, label]) => (
-        <button key={id} type="button" data-role={id} aria-pressed={role === id} disabled={busy} onClick={() => role !== id && onChange(id)}>{label}</button>
-      ))}
+      {ROLES.map(([id, label]) => {
+        const n = waiting[id] ?? 0;
+        return (
+          <button key={id} type="button" data-role={id} data-waiting={n > 0 || undefined} aria-pressed={role === id} disabled={busy}
+            aria-label={n ? `${label}, ${n} waiting` : label} onClick={() => role !== id && onChange(id)}>
+            {label}{n > 0 && <span className="ots-as-n" aria-hidden="true">{n}</span>}
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -349,7 +376,7 @@ function Bell({ onOpen }) {
             {!msgs.length ? <p className="empty-inline">No messages.</p> : (
               <ul>{msgs.map((m) => (
                 <li key={m.id}>
-                  <button type="button" onClick={() => { setOpen(false); const id = new URL(m.url ?? '', window.location.origin).searchParams.get('ots'); if (id) onOpen(id); }}>
+                  <button type="button" onClick={() => { setOpen(false); const q = new URL(m.url ?? '', window.location.origin).searchParams; if (q.get('ots')) onOpen(q.get('ots'), q.get('qr')); }}>
                     <strong>{m.title}</strong><span>{m.body}</span><time>{whenText(m.created_at)}</time>
                   </button>
                 </li>

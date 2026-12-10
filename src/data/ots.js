@@ -39,7 +39,9 @@ export const KINDS = [['service', 'Service'], ['installation', 'Installation'], 
 export const kindName = (k) => KINDS.find(([id]) => id === k)?.[1] ?? k;
 
 export const ROLES = [['sales_engineer', 'Sales engineer'], ['coordinator', 'Service coordinator'], ['team_lead', 'Team Lead'],
-  ['engineer', 'Engineer'], ['sales_coordinator', 'Sales coordinator']];
+  ['engineer', 'Engineer'], ['sales_coordinator', 'Sales coordinator'],
+  // A spare's own tracker steps (0115): Henry - Test plays these too.
+  ['purchase', 'Purchase'], ['pv', 'PV']];
 export const ROLE_NAME = { ...Object.fromEntries(ROLES), viewer: 'Viewer' };
 
 /** Each step: who has it, and the role whose colour it wears. */
