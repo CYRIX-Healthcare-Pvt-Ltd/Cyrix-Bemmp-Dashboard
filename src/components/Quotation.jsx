@@ -45,7 +45,8 @@ const store = {
   get(k) { try { return JSON.parse(localStorage.getItem(k) ?? 'null'); } catch { return null; } },
   set(k, v) { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(v)); } catch { /* the draft is only lost on reload */ } },
 };
-const ROLE_NAME = { engineer: 'Engineer', team_lead: 'Team Lead', coordinator: 'Coordinator', purchase: 'Purchase', pv: 'PV', observer: 'Observer', maker: 'Quotation maker', viewer: 'Viewer' };
+const ROLE_NAME = { engineer: 'Engineer', team_lead: 'Team Lead', coordinator: 'Coordinator', purchase: 'Purchase', pv: 'PV', observer: 'Observer', maker: 'Quotation maker', viewer: 'Viewer',
+  sales_coordinator: 'Sales coordinator', sales_engineer: 'Sales engineer' };
 
 /*
   The quotation creator (Create quotation, Quotations, Quotation templates) for test accounts only while it is rebuilt
@@ -1620,7 +1621,7 @@ function QuoteBlock({ r, me }) {
 }
 
 /** Camera or gallery, several at once; uploaded into the folder given. */
-function PhotoAdd({ folder, paths, onChange, label, max = 6 }) {
+export function PhotoAdd({ folder, paths, onChange, label, max = 6 }) {
   label = label ?? (max > 1 ? 'Add photos' : 'Photo'); // '' shows the camera alone
   const input = useRef(null);
   const [busy, setBusy] = useState(false);
@@ -2185,6 +2186,30 @@ function RequestSheet({ id, preset, me, targets, now, onClose, onChanged, onFini
   );
 }
 
+/**
+ * The tracker's own request sheet opened from another module (an OTS spare, 0114; the user, 10 Dec: "use that module in this
+ * module", "no need of repeating codes"): the same sheet and forms, with what the tracker app gives them around it.
+ */
+export function QtRequestSheet({ id, me: meIn, profile, onClose, onChanged }) {
+  // Create (the quotation maker) only where the server lets one make it: a Coordinator, a maker or a lead; anyone else attaches.
+  const me = useMemo(() => ({ ...meIn, make: ['coordinator', 'maker'].includes(meIn?.role) || Boolean(meIn?.lead) }), [meIn]);
+  const [targets, setTargets] = useState({});
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    loadTargets().then((t) => setTargets(t ?? {})).catch(() => {});
+    const tick = setInterval(() => setNow(Date.now()), 30000);
+    return () => clearInterval(tick);
+  }, []);
+  const ctx = useMemo(() => ({ vendors: [], recent: [], code: profile?.code ?? '', lead: Boolean(me.lead), pools: {}, repeats: {}, openReq: null, role: me.role, make: me.make }),
+    [profile, me]);
+  return (
+    <QtCtx.Provider value={ctx}>
+      <RequestSheet id={id} preset={null} me={me} targets={targets} now={now} onClose={onClose}
+                    onChanged={(m) => onChanged?.(m)} onFinished={() => { onChanged?.(); onClose(); }} />
+    </QtCtx.Provider>
+  );
+}
+
 /** "just now", "2 min ago", "3 h ago", "2 days ago". */
 function agoText(at, now) {
   const m = Math.floor((now - Date.parse(at)) / 60000);
@@ -2310,7 +2335,7 @@ function gapWords(ms) {
  * Time by role (the user, 11 Nov): how long the request sat with each role, from the moment it was sent to
  * that role until it moved on, and its share of the total. Roles it never reached are left out; observers hold nothing.
  */
-const ROLE_ORDER = ['engineer', 'team_lead', 'coordinator', 'purchase', 'pv'];
+const ROLE_ORDER = ['engineer', 'team_lead', 'coordinator', 'purchase', 'pv', 'sales_coordinator', 'sales_engineer'];
 function roleTimes(r, now) {
   // Before the move from the old tracker only some steps are known, so time by role counts from the move on.
   const cut = (r.events ?? []).find((e) => e.action === 'Moved from the old tracker')?.at;
@@ -2349,8 +2374,8 @@ function roleTimes(r, now) {
 const FLOW = [
   ['Team Lead', ['tl_review', 'eng_fix', 'tl_clarify']],
   ['Pricing', ['coord_initial', 'purchase_rates', 'pv'], true],
-  ['Quotation', ['coord_quote'], true],
-  ['Customer approval', ['eng_quote'], true],
+  ['Quotation', ['coord_quote', 'sales_quote'], true],
+  ['Customer approval', ['eng_quote', 'sales_approval'], true],
   ['PR', ['coord_pr']],
   ['PO & dispatch', ['purchase_dispatch', 'coord_decide', 'on_hold', 'on_hold_dispatch']],
   ['Receipt', ['receipt', 'observation', 'purchase_faulty', 'return_dispatch', 'purchase_replacement']],
@@ -2941,6 +2966,8 @@ function Pv({ r, onDone }) {
 /** Quotation before PR (the user, 11 Nov): the Coordinator attaches it; the engineer gets the customer's answer. */
 function CoordQuote({ r, onDone, again = false }) {
   const [a, setA] = useState('quote');
+  // An OTS spare (0114): the Sales coordinator's step, Quotation to the Sales engineer or No quotation straight to PR.
+  const sales = r.step === 'sales_quote';
   // Sending again: the date comes from the revised quotation, else today (the user, 25 Nov).
   const [v, setV] = useState({ files: [], quote_date: again ? todayIst() : '', note: '' });
   const s = useSend(r, onDone);
@@ -2987,7 +3014,8 @@ function CoordQuote({ r, onDone, again = false }) {
       {askBox}{tplBox}
       {said && <p className="qt-question"><b>Customer did not approve:</b> {said.note}</p>}
       {!again && <Quotes r={{ ...r, picked: pick }} onPick={canPick ? setPick : undefined} />}
-      {!again && <Choice value={a} onChange={setA} options={[['quote', 'Quotation', 'good', 'engineer'], ['hold', 'Hold', 'good', 'coordinator'], ['cancel', 'Cancel', 'bad']]} />}
+      {!again && <Choice value={a} onChange={setA} options={sales ? [['quote', 'Quotation', 'good', 'sales_engineer'], ['no_quote', 'No quotation', 'good', 'coordinator']]
+        : [['quote', 'Quotation', 'good', 'engineer'], ['hold', 'Hold', 'good', 'coordinator'], ['cancel', 'Cancel', 'bad']]} />}
       {a === 'quote' ? (
         <div className="qt-quote-row">
           <div className="pm-in qt-wide"><span>Quotation</span>
@@ -3007,8 +3035,9 @@ function CoordQuote({ r, onDone, again = false }) {
           {!again && <Field label="Quotation date"><input type="date" value={v.quote_date} max={todayIst()} onChange={(e) => set('quote_date', e.target.value)} /></Field>}
           <Field label="Remarks" wide={again}><input value={v.note} onChange={(e) => set('note', e.target.value)} /></Field>
         </div>
-      ) : <Field label="Reason" wide><textarea rows={2} value={v.note} onChange={(e) => set('note', e.target.value)} /></Field>}
-      {a === 'quote' && <button type="button" data-role="engineer" className="mt-go" onClick={() => s.need([[v.files.length > 0, 'Attach the quotation.'], [v.quote_date, 'Choose the quotation date.'], ...(again ? [[v.note, 'Write the remarks.']] : [])]) && s.go(`Submit the quotation of ${r.no}?`, [...v.files.map((f) => [f.qtn_no ?? 'Quotation', f.total != null && money(f.total)].filter(Boolean).join(' · ')), `To ${person(r.engineer_name, r.engineer_code)}`, 'The Team Lead is told too.'], again ? 'Send again' : 'Submit', p, `Quotation sent to ${r.engineer_name}.`)}>{again ? 'Send again' : 'Submit quotation'}</button>}
+      ) : <Field label={a === 'no_quote' ? 'Remarks' : 'Reason'} wide><textarea rows={2} value={v.note} onChange={(e) => set('note', e.target.value)} /></Field>}
+      {a === 'quote' && <button type="button" data-role={sales ? 'sales_engineer' : 'engineer'} className="mt-go" onClick={() => s.need([[v.files.length > 0, 'Attach the quotation.'], [v.quote_date, 'Choose the quotation date.'], ...(again ? [[v.note, 'Write the remarks.']] : [])]) && s.go(`Submit the quotation of ${r.no}?`, [...v.files.map((f) => [f.qtn_no ?? 'Quotation', f.total != null && money(f.total)].filter(Boolean).join(' · ')), `To ${sales ? r.ots_raised_name : person(r.engineer_name, r.engineer_code)}`, 'The Team Lead is told too.'], again ? 'Send again' : 'Submit', p, `Quotation sent to ${sales ? r.ots_raised_name : r.engineer_name}.`)}>{again ? 'Send again' : 'Submit quotation'}</button>}
+      {a === 'no_quote' && <button type="button" data-role="coordinator" className="mt-go" onClick={() => s.go(`No quotation for ${r.no}?`, [v.note.trim() || null, 'It goes to the Coordinator for PR.'], 'Send to PR', p, 'Sent to the Coordinator for PR.')}>Send to PR</button>}
       {a === 'hold' && <button type="button" data-role="coordinator" className="mt-go" onClick={() => s.need([[v.note, 'Write the reason.']]) && s.go(`Put ${r.no} on hold?`, [v.note], 'Hold', p, `${r.no} is on hold.`)}>Put on hold</button>}
       {a === 'cancel' && <button type="button" className="mt-go qt-btn-bad" onClick={() => s.need([[v.note, 'Write the reason.']]) && s.go(`Cancel ${r.no}?`, [person(r.engineer_name, r.engineer_code), v.note], 'Cancel request', p, `${r.no} cancelled.`, 'bad')}>Cancel the request</button>}
       <Err text={s.err} at={s.at} />
@@ -3023,8 +3052,8 @@ function AttachSigned({ r, me, onDone }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, show, clear, at] = useErr();
-  const mine = me.id === r.engineer_id || me.id === r.team_lead_id || me.admin;
-  if (!mine || r.done || !r.quote_file || r.quote_ok !== true || r.quote_signed || ['eng_quote', 'receipt', 'observation'].includes(r.step)) return null;
+  const mine = me.id === r.engineer_id || me.id === r.team_lead_id || me.admin || (r.ots_raised_by != null && me.id === r.ots_raised_by);
+  if (!mine || r.done || !r.quote_file || r.quote_ok !== true || r.quote_signed || ['eng_quote', 'sales_approval', 'receipt', 'observation'].includes(r.step)) return null;
   if (!open) return <button type="button" data-role="engineer" className="mt-btn qt-attach-signed" onClick={() => setOpen(true)}><Icon d={I.pen} size={15} />Attach signed quotation</button>;
   const save = async () => {
     if (!files.length) { show('Attach the signed quotation.'); return; }
@@ -3049,6 +3078,8 @@ function AttachSigned({ r, me, onDone }) {
 /** The engineer confirms the customer's answer; the signed copy now or at the last receipt. */
 function EngQuote({ r, onDone }) {
   const [v, setV] = useState({ approved: '', signed: [], note: '' });
+  // An OTS spare (0114): the Sales engineer gives the customer's answer; a No goes back to the Sales coordinator.
+  const sales = r.step === 'sales_approval';
   const s = useSend(r, onDone);
   const set = (k, x) => setV((o) => ({ ...o, [k]: x }));
   const back = [...(r.events ?? [])].reverse().find((e) => e.to_step === 'eng_quote' || e.action === 'clarify');
@@ -3068,8 +3099,8 @@ function EngQuote({ r, onDone }) {
       <Field label={v.approved === 'no' ? 'Reason' : 'Remarks'} wide><textarea rows={2} value={v.note} onChange={(e) => set('note', e.target.value)} /></Field>
       <button type="button" data-role="coordinator" className="mt-go" onClick={() => s.need([[v.approved, 'Choose whether the customer approved it.'], ...(v.approved === 'no' ? [[v.note, 'Write the reason.']] : [])]) && s.go(
         v.approved === 'yes' ? `Customer approved the quotation of ${r.no}?` : `Customer did not approve ${r.no}?`,
-        v.approved === 'yes' ? [v.signed.length ? `${v.signed.length === 1 ? 'Signed copy' : `${v.signed.length} signed copies`} attached.` : 'The signed copy is needed when you confirm the receipt.', 'The Coordinator raises the PR.'] : [v.note, 'It goes back to the Coordinator.'],
-        'Confirm', { approved: v.approved, note: v.note, signed_files: v.approved === 'yes' ? v.signed.map(({ date, ...f }) => f) : [] }, v.approved === 'yes' ? 'Sent to the Coordinator for PR.' : 'Sent back to the Coordinator.')}>Confirm quotation</button>
+        v.approved === 'yes' ? [v.signed.length ? `${v.signed.length === 1 ? 'Signed copy' : `${v.signed.length} signed copies`} attached.` : (sales ? 'The signed copy is needed before the spare is received.' : 'The signed copy is needed when you confirm the receipt.'), 'The Coordinator raises the PR.'] : [v.note, `It goes back to the ${sales ? 'Sales coordinator' : 'Coordinator'}.`],
+        'Confirm', { approved: v.approved, note: v.note, signed_files: v.approved === 'yes' ? v.signed.map(({ date, ...f }) => f) : [] }, v.approved === 'yes' ? 'Sent to the Coordinator for PR.' : `Sent back to the ${sales ? 'Sales coordinator' : 'Coordinator'}.`)}>Confirm quotation</button>
       <Err text={s.err} at={s.at} />
       {s.box}
     </>
@@ -3353,6 +3384,8 @@ const FORMS = {
   pv: Pv,
   coord_quote: CoordQuote,
   eng_quote: EngQuote,
+  sales_quote: CoordQuote,       // an OTS spare (0114): the same forms
+  sales_approval: EngQuote,
   coord_pr: CoordPr,
   on_hold: OnHold,
   on_hold_dispatch: OnHold,
@@ -3369,7 +3402,29 @@ const FORMS = {
 
 /* ============================================================== raising == */
 
-const blankSpare = () => ({ id: uuid(), spare: '', part_no: '', qty: 1, photos: [] });
+export const blankSpare = () => ({ id: uuid(), spare: '', part_no: '', qty: 1, photos: [] });
+/** The spare cards of a request: name, part no, quantity and two photos each. An OTS raises its spares with them too (0114). */
+export function SpareCards({ spares, setSpares, onEdit }) {
+  const setSpare = (i, k, x) => { setSpares((s) => s.map((o, j) => (j === i ? { ...o, [k]: x } : o))); onEdit?.(); };
+  return (
+    <>
+      {spares.map((s, i) => (
+        <section key={s.id} className="pm-card pm-details qt-spare-card">
+          <div className="pm-sec-head"><h3>Spare {i + 1}</h3>
+            {spares.length > 1 && <button type="button" className="pm-clear" onClick={() => setSpares((x) => x.filter((_, j) => j !== i))}>Remove</button>}
+          </div>
+          <Field label="Spare name"><input value={s.spare} onChange={(e) => setSpare(i, 'spare', e.target.value)} placeholder="Battery" /></Field>
+          <div className="pm-in-row">
+            <Field label="Part no"><input value={s.part_no} onChange={(e) => setSpare(i, 'part_no', e.target.value)} /></Field>
+            <Stepper label="Qty" value={s.qty} onChange={(x) => setSpare(i, 'qty', x)} />
+          </div>
+          <div className="pm-in"><span>Photos · 2 needed</span><PhotoAdd folder={s.id} paths={s.photos} onChange={(p) => setSpare(i, 'photos', p)} /></div>
+        </section>
+      ))}
+      <button type="button" className="mt-btn qt-another" onClick={() => setSpares((x) => [...x, blankSpare()])}><Icon d={I.plus} /> Another spare</button>
+    </>
+  );
+}
 
 function HospitalPick({ facilities, value, onChange, bad }) {
   const { recent } = useContext(QtCtx);
@@ -3491,7 +3546,6 @@ function RaiseForm({ me, onDone }) {
   useEffect(() => { loadFacilities().then((f) => setFacilities(f ?? [])).catch(() => {}); }, []);
   useEffect(() => { if (!v.facility_id) { setBefore([]); return; } loadEquipmentAt(v.facility_id).then((x) => setBefore(x ?? [])).catch(() => setBefore([])); }, [v.facility_id]);
   const set = (k, x) => { setV((o) => ({ ...o, [k]: x })); clear(); };
-  const setSpare = (i, k, x) => { setSpares((s) => s.map((o, j) => (j === i ? { ...o, [k]: x } : o))); clear(); };
   const f = facilities.find((x) => x.id === v.facility_id);
   // For my stock (0085; the user, 24 Nov: "same fields as in tickets, just a category"): everything the same, no ticket ID.
   const stock = Boolean(v.for_stock);
@@ -3573,20 +3627,7 @@ function RaiseForm({ me, onDone }) {
             <button type="button" className="pm-back" onClick={() => setStep(1)} aria-label="Back to hospital and equipment"><Icon d={I.back} size={20} /></button>
             <div><strong>{stock ? `Stock · ${f?.name}` : f?.name}</strong><span>{[v.equipment, v.make, v.model].filter(Boolean).join(' · ')}</span></div>
           </section>
-          {spares.map((s, i) => (
-            <section key={s.id} className="pm-card pm-details qt-spare-card">
-              <div className="pm-sec-head"><h3>Spare {i + 1}</h3>
-                {spares.length > 1 && <button type="button" className="pm-clear" onClick={() => setSpares((x) => x.filter((_, j) => j !== i))}>Remove</button>}
-              </div>
-              <Field label="Spare name"><input value={s.spare} onChange={(e) => setSpare(i, 'spare', e.target.value)} placeholder="Battery" /></Field>
-              <div className="pm-in-row">
-                <Field label="Part no"><input value={s.part_no} onChange={(e) => setSpare(i, 'part_no', e.target.value)} /></Field>
-                <Stepper label="Qty" value={s.qty} onChange={(x) => setSpare(i, 'qty', x)} />
-              </div>
-              <div className="pm-in"><span>Photos · 2 needed</span><PhotoAdd folder={s.id} paths={s.photos} onChange={(p) => setSpare(i, 'photos', p)} /></div>
-            </section>
-          ))}
-          <button type="button" className="mt-btn qt-another" onClick={() => setSpares((x) => [...x, blankSpare()])}><Icon d={I.plus} /> Another spare</button>
+          <SpareCards spares={spares} setSpares={setSpares} onEdit={clear} />
           <div className="pm-bar">
             <span className="qt-bar-n">{spares.length} {spares.length === 1 ? 'spare' : 'spares'}</span>
             <button type="button" data-role={me.role === 'team_lead' ? 'coordinator' : 'team_lead'} className="mt-go pm-submit" onClick={send}>Send</button>

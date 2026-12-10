@@ -51,7 +51,8 @@ export const findPerson = (q) => rpc('qt_find_person', { p_q: q });
 /** Each step's own action, by the step's name. */
 const STEP_FN = {
   coord_initial: 'qt_coord_initial', tl_clarify: 'qt_tl_reply', purchase_rates: 'qt_purchase_rates', pv: 'qt_pv',
-  coord_quote: 'qt_coord_quote', eng_quote: 'qt_eng_quote', coord_pr: 'qt_coord_pr', purchase_dispatch: 'qt_purchase_dispatch', coord_decide: 'qt_coord_decide',
+  coord_quote: 'qt_coord_quote', eng_quote: 'qt_eng_quote', coord_pr: 'qt_coord_pr',
+  sales_quote: 'qt_coord_quote', sales_approval: 'qt_eng_quote',  // an OTS spare (BEMMP 0114): the same forms and calls purchase_dispatch: 'qt_purchase_dispatch', coord_decide: 'qt_coord_decide',
   receipt: 'qt_receipt_with_signed', observation: 'qt_receipt_with_signed', purchase_faulty: 'qt_purchase_faulty',
   return_dispatch: 'qt_return_dispatch', purchase_replacement: 'qt_replacement', eng_fix: 'qt_eng_fix',
 };
@@ -72,6 +73,9 @@ export const STEPS = {
   pv: { label: 'Sent to PV', who: 'PV', tone: 'pink' },
   coord_quote: { label: 'Sent to Coordinator for quotation', who: 'Coordinator', tone: 'violet' },
   eng_quote: { label: 'Quotation submitted', who: 'Engineer', tone: 'orange' },
+  // An OTS spare only (BEMMP 0114): the Sales coordinator makes the quotation (or none), the Sales engineer has the customer's answer.
+  sales_quote: { label: 'Sent to Sales coordinator for quotation', who: 'Sales coordinator', tone: 'blue' },
+  sales_approval: { label: 'Quotation sent to Sales engineer', who: 'Sales engineer', tone: 'green' },
   coord_pr: { label: 'Quotation approved, PR to raise', who: 'Coordinator', tone: 'violet' },
   on_hold: { label: 'On hold with Coordinator', who: 'Coordinator', tone: 'grey' },
   purchase_dispatch: { label: 'PO requested from Purchase', who: 'Purchase', tone: 'teal' },
@@ -96,6 +100,7 @@ export const isCamc = (r) => String(r?.category ?? '').trim().toUpperCase() === 
 export const WORK = {
   tl_review: 'Team Lead approval', eng_fix: 'Correcting the request', tl_clarify: 'Answering a question', coord_initial: 'Coordinator check',
   purchase_rates: 'Giving rates', pv: 'Price verification', coord_quote: 'Sending the quotation', eng_quote: 'Customer approval',
+  sales_quote: 'Sending the quotation', sales_approval: 'Customer approval',
   coord_pr: 'Raising the PR', purchase_dispatch: 'PO and dispatch', coord_decide: 'Hold or cancel decision', receipt: 'Confirming receipt',
   observation: 'Under observation', purchase_faulty: 'Faulty spare', return_dispatch: 'Sending the faulty back', purchase_replacement: 'Sending a replacement',
 };
@@ -113,6 +118,8 @@ const STATUS = {
   pv: ['Sent to PV', 'PV verifying the price'],
   coord_quote: ['Sent to Coordinator for quotation', 'Coordinator preparing quotation'],
   eng_quote: ['Quotation submitted', 'Quotation accepted by engineer'],
+  sales_quote: ['Sent to Sales coordinator for quotation', 'Sales coordinator preparing quotation'],
+  sales_approval: ['Quotation sent to Sales engineer', 'Sales engineer asking the customer'],
   on_hold: ['On hold with Coordinator'],
   purchase_dispatch: ['PO requested from Purchase', 'Purchase processing PO'],
   coord_decide: ['Hold or cancel asked of Coordinator', 'Coordinator deciding'],
@@ -125,7 +132,7 @@ export const statusOf = (r) => {
   const on = Boolean(r.accepted_by);
   // PO saved, nothing sent yet (the user, 3 Dec: QR-203 read as still processing).
   if (r.step === 'purchase_dispatch' && r.po_no && !r.track_no) return 'PO done · Pending dispatch';
-  if (r.step === 'coord_pr') return on ? 'PR processing' : r.kind === 'request' && !isCamc(r) ? 'Quotation approved' : 'Sent to Coordinator for PR';
+  if (r.step === 'coord_pr') return on ? 'PR processing' : r.kind === 'request' && !isCamc(r) && !r.no_quote ? 'Quotation approved' : 'Sent to Coordinator for PR';
   if (r.step === 'receipt') return on ? 'Engineer confirming receipt' : (r.faulty_qty > 0 ? 'Replacement dispatched to engineer' : 'Dispatched to engineer');
   if (r.step === 'return_dispatch') { const who = r.kind === 'stock' ? 'Coordinator' : 'Engineer'; return on ? `${who} sending the faulty spare back` : `${who} to send the faulty spare back`; }
   const w = STATUS[r.step];
@@ -133,12 +140,13 @@ export const statusOf = (r) => {
 };
 
 /** Each role its own colour (the user, 11 Nov): the step's buttons take the colour of whoever works it. */
-const ROLE_KEY = { Engineer: 'engineer', 'Team Lead': 'team_lead', Coordinator: 'coordinator', Purchase: 'purchase', PV: 'pv' };
+const ROLE_KEY = { Engineer: 'engineer', 'Team Lead': 'team_lead', Coordinator: 'coordinator', Purchase: 'purchase', PV: 'pv',
+  'Sales coordinator': 'sales_coordinator', 'Sales engineer': 'sales_engineer' };
 export const roleOfStep = (s) => ROLE_KEY[STEPS[s]?.who] ?? null;
 export const NO_ACCEPT = new Set(['on_hold', 'on_hold_dispatch', 'observation', 'eng_fix']);
 
 /** Stages for TAT, in the order a request meets them. */
-export const TAT_STEPS = ['tl_review', 'coord_initial', 'tl_clarify', 'purchase_rates', 'pv', 'coord_quote', 'eng_quote', 'coord_pr',
+export const TAT_STEPS = ['tl_review', 'coord_initial', 'tl_clarify', 'purchase_rates', 'pv', 'coord_quote', 'eng_quote', 'sales_quote', 'sales_approval', 'coord_pr',
   'purchase_dispatch', 'coord_decide', 'receipt', 'purchase_faulty', 'return_dispatch', 'purchase_replacement'];
 
 /** What each event says in the timeline. */
@@ -154,7 +162,7 @@ export const ACTIONS = {
   returned: 'Sent the faulty spare back', replacement: 'Dispatched a replacement', reopen: 'Reopened', note: 'Note',
   consume: 'Used from stock', send_back: 'Sent back to correct', reject: 'Rejected', resend: 'Corrected and sent again',
   withdraw: 'Withdrawn', quote: 'Sent the quotation', requote: 'Revised quotation sent again', ping: 'Notified again', quote_yes: 'Customer approved the quotation', signed: 'Signed quotation attached', quote_no: 'Customer did not approve the quotation',
-  transfer: 'Transferred',
+  transfer: 'Transferred', no_quote: 'No quotation, sent for PR',
 };
 
 /* ------------------------------------------------------------- time -- */
