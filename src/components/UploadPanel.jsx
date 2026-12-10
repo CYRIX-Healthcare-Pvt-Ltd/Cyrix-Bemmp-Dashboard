@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { STATES, detectState } from '../../shared/schema.mjs';
 import { deleteUpload, getUpload, listUploads, putUpload } from '../data/uploads.js';
-import { publishDataset } from '../data/datasets.js';
+import { fetchSharedDataset, publishDataset } from '../data/datasets.js';
+import { mergeUp } from '../../shared/upMerge.mjs';
 import { isConfigured, supabase } from '../data/supabase.js';
 import { publishAssets, readAssetFile } from '../data/assetMaster.js';
 
@@ -100,6 +101,22 @@ export default function UploadPanel({
   const reload = useCallback(() => { listUploads().then(setStored); }, []);
   useEffect(() => { reload(); }, [reload]);
 
+  /*
+   * Uttar Pradesh's tickets as they are now, to keep the other software's (shared/upMerge.mjs): the team's shared
+   * copy, else this device's own. A shared copy that cannot be read stops the upload, because sharing without it
+   * would drop the other software's tickets for everybody.
+   */
+  const currentUp = useCallback(async () => {
+    const pub = shared.up;
+    if (isConfigured() && pub) {
+      const s = await fetchSharedDataset('up', pub).catch(() => null);
+      if (!s) throw new Error('The UP tickets already shared could not be read, so this file was not loaded (the other software\'s tickets would have been dropped). Try again.');
+      return { ...s, filename: pub.filename };
+    }
+    const u = await getUpload('up');
+    return u ? { meta: u.meta, buffer: u.buffer, filename: u.filename } : null;
+  }, [shared]);
+
   const handleFile = useCallback(async (file, forcedStateId) => {
     setError(null);
     const state = forcedStateId
@@ -122,12 +139,19 @@ export default function UploadPanel({
 
     setBusy({ stateId: state.id, phase: 'Starting', pct: 0 });
     try {
-      const { buffer, meta } = await parseInWorker(file, state.id, (p) => {
+      let { buffer, meta } = await parseInWorker(file, state.id, (p) => {
         setBusy({ stateId: state.id, ...p });
       });
+      let filename = file.name;
+      // Uttar Pradesh: the old and the new software's exports side by side; this file replaces only its own
+      // software's tickets (the user, 10 Dec 2026: "both they can upload both").
+      if (state.id === 'up') {
+        setBusy({ stateId: state.id, phase: 'Reading the shared tickets', pct: 99 });
+        ({ buffer, meta, filename } = mergeUp({ buffer, meta, filename }, await currentUp()));
+      }
       // Copy before storing: the same buffer is handed to the dashboard, and
       // IndexedDB would otherwise keep a reference to memory we hand away.
-      await putUpload(state.id, { buffer: buffer.slice(0), meta, filename: file.name });
+      await putUpload(state.id, { buffer: buffer.slice(0), meta, filename });
       reload();
       onLoaded(state.id, meta, buffer);
 
@@ -145,7 +169,7 @@ export default function UploadPanel({
       if (isConfigured()) {
         setBusy({ stateId: state.id, phase: 'Sharing with the team', pct: 100 });
         try {
-          await publishDataset(state.id, { meta, buffer, filename: file.name });
+          await publishDataset(state.id, { meta, buffer, filename });
           onPublished?.();
         } catch (e) {
           setError(`Loaded here, but not shared with the team: ${e.message}`
@@ -162,7 +186,7 @@ export default function UploadPanel({
     } finally {
       setBusy(null);
     }
-  }, [onLoaded, reload]);
+  }, [onLoaded, reload, currentUp]);
 
   /**
    * Publishes a workbook that was already parsed in this browser.

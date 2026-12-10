@@ -166,6 +166,8 @@ async function readWorkbookRows(source, state, builder) {
       let c;
       while ((c = cellRe.exec(row)) !== null) {
         if (c[3] !== undefined) cells.push([c[1], c[2] === 's' ? shared[+c[3]] : decodeXml(c[3])]);
+        // Inline text, <is><t>…</t></is>: how the new UP export writes every cell (10 Dec 2026).
+        else if (c[4] !== undefined) cells.push([c[1], sharedStringText(c[4])]);
       }
       reader.offer(cells, Number(/<row r="(\d+)"/.exec(row)?.[1] ?? 0));
       continue;

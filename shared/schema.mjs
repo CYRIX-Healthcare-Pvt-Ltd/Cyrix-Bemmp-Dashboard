@@ -35,14 +35,24 @@ export class HeadingReader {
   constructor(builder) {
     this.builder = builder;
     this.state = builder.state;
+    /*
+     * The state's own headings, then any other export it also takes (`also`): Uttar Pradesh's new software, whose
+     * headings differ (the user, 10 Dec 2026). The heading row says which one a file is.
+     */
+    this.layouts = [
+      { layout: this.state.layout ?? null, byHeading: this.state.byHeading, required: this.state.required, rowCheck: this.state.rowCheck },
+      ...(this.state.also ?? []),
+    ];
+    /** The layout the heading row matched. */
+    this.layout = null;
     /** column → field, once the heading row is found */
     this.fieldAt = null;
     this.added = 0;
     /** [row number, what is wrong with it] */
     this.bad = [];
     this.offered = 0;
-    /** The row that came closest to a heading row, for saying what it lacks. */
-    this.closest = { cells: [], found: -1 };
+    /** The row that came closest to a heading row, and the layout it came closest to, for saying what it lacks. */
+    this.closest = { cells: [], found: -1, layout: this.layouts[0] };
   }
 
   offer(cells, number) {
@@ -58,9 +68,10 @@ export class HeadingReader {
       if (name && value !== '' && value != null) { field[name] = value; any = true; }
     }
     if (!any) return;
+    this.layout.prepare?.(field);
     // A job type the dashboard does not count is left out of the upload, not refused (Care 360, the user, 26 Nov).
     if (this.state.keepRow && !this.state.keepRow(field)) return;
-    const wrong = this.state.rowCheck?.(field);
+    const wrong = this.layout.rowCheck?.(field);
     if (wrong) { this.bad.push([number, wrong]); return; }
     if (this.rawAt) {
       const byKey = new Map(cells);
@@ -86,29 +97,34 @@ export class HeadingReader {
   }
 
   #heading(cells) {
-    const want = new Map(Object.entries(this.state.byHeading).map(([h, f]) => [loose(h), f]));
-    const at = new Map();
-    for (const [key, text] of cells) {
-      const f = want.get(loose(text));
-      // The first column of a heading wins; a second of the same name is left alone.
-      if (f && ![...at.values()].includes(f)) at.set(key, f);
+    for (const layout of this.layouts) {
+      const want = new Map(Object.entries(layout.byHeading).map(([h, f]) => [loose(h), f]));
+      const at = new Map();
+      for (const [key, text] of cells) {
+        const f = want.get(loose(text));
+        // The first column of a heading wins; a second of the same name is left alone.
+        if (f && ![...at.values()].includes(f)) at.set(key, f);
+      }
+      const found = new Set(at.values());
+      const missing = (layout.required ?? []).filter((h) => !found.has(layout.byHeading[h]));
+      if (at.size > this.closest.found) this.closest = { cells, found: at.size, layout };
+      if (missing.length) continue;
+      this.fieldAt = at;
+      this.layout = layout;
+      this.builder.layout = layout.layout ?? null;
+      if (this.state.keepRaw) {
+        const heads = cells.filter(([, t]) => String(t ?? '').trim());
+        this.rawAt = heads.map(([k]) => k);
+        this.builder.raw = { headings: heads.map(([, t]) => String(t).trim()), rows: [] };
+      }
+      return true;
     }
-    const found = new Set(at.values());
-    const missing = (this.state.required ?? []).filter((h) => !found.has(this.state.byHeading[h]));
-    if (at.size > this.closest.found) this.closest = { cells, found: at.size };
-    if (missing.length) return false;
-    this.fieldAt = at;
-    if (this.state.keepRaw) {
-      const heads = cells.filter(([, t]) => String(t ?? '').trim());
-      this.rawAt = heads.map(([k]) => k);
-      this.builder.raw = { headings: heads.map(([, t]) => String(t).trim()), rows: [] };
-    }
-    return true;
+    return false;
   }
 
   #refuseHeading() {
     const found = new Set(this.closest.cells.map(([, t]) => loose(t)));
-    const missing = (this.state.required ?? []).filter((h) => !found.has(loose(h)));
+    const missing = (this.closest.layout.required ?? []).filter((h) => !found.has(loose(h)));
     throw new Error(
       `This is not the ${this.state.name} TM export as the tracker reads it: no heading row with `
       + `${missing.length ? missing.map((h) => `"${h}"`).join(', ') : 'the columns it needs'} was found.`,
@@ -296,6 +312,8 @@ export const STATES = [
     name: 'Uttar Pradesh',
     short: 'UP',
     file: 'TM-UP.xls',
+    // The old software's export; the new software's is `also` below (both kept, side by side: shared/upMerge.mjs).
+    layout: 'old',
     barcodeWidth: 0,
     // The penalty starts on logged + 8, which is a seven-day window.
     penaltyDays: { CRITICAL: 7, 'NON CRITICAL': 7 },
@@ -333,6 +351,34 @@ export const STATES = [
       }
       return null;
     },
+    /*
+     * The new software's export (the user, 10 Dec 2026: "now we changed our up bemmp s/w so upload tm is in new format"):
+     * MPT ID MHUP_036095, read into the old export's columns. Division and Zone come from the district, as for an old
+     * call without them; Hospital Type, Serial No and Department it does not have. Call Completed is the Job End Date,
+     * else the Job Closed Date.
+     */
+    also: [{
+      layout: 'new',
+      byHeading: {
+        'MPT ID': 'ticket', District: 'district', 'Facility Name': 'facilityName', Barcode: 'barcode',
+        'Equipment Name': 'equipment', 'Device Make': 'manufacturer', 'Device Model': 'model',
+        'Raised Mobile No': 'contactNo', 'Raised Date': 'receivedAt', 'Accepted Date': 'respondedAt',
+        'Job Start Date': 'attendedAt', 'Job End Date': 'completedAt', 'Job Closed Date': 'closedAt', Status: 'status',
+      },
+      required: ['MPT ID', 'District', 'Facility Name', 'Barcode', 'Raised Date', 'Status'],
+      prepare: (field) => {
+        if (!String(field.completedAt ?? '').trim() && field.closedAt) field.completedAt = field.closedAt;
+        delete field.closedAt;
+      },
+      rowCheck: (field) => {
+        const ticket = String(field.ticket ?? '').trim();
+        if (!/^[A-Za-z]+_?\d+$/.test(ticket)) return `MPT ID is "${ticket || 'blank'}", not a ticket`;
+        if (excelDayOfText(asExportTime(field.receivedAt)) === '') {
+          return `Raised Date is "${String(field.receivedAt ?? '').trim() || 'blank'}", not a date`;
+        }
+        return null;
+      },
+    }],
   },
   {
     /*
@@ -543,9 +589,12 @@ export function sharedStringText(si) {
   return decodeXml(text);
 }
 
-/** Matches both self-closing cells and cells carrying a <v> value. */
+/**
+ * Matches both self-closing cells and cells carrying a <v> value, or inline text (<is>, group 4: the new UP export
+ * writes every cell so, with no shared strings; read by the heading readers).
+ */
 export function createCellRegex() {
-  return /<c r="([A-Z]+)\d+"(?:\s+s="\d+")?(?:\s+t="(\w+)")?\s*(?:\/>|>(?:<v>([\s\S]*?)<\/v>|<is>[\s\S]*?<\/is>)?<\/c>)/g;
+  return /<c r="([A-Z]+)\d+"(?:\s+s="\d+")?(?:\s+t="(\w+)")?\s*(?:\/>|>(?:<v>([\s\S]*?)<\/v>|<is>([\s\S]*?)<\/is>)?<\/c>)/g;
 }
 
 /* ----------------------------------------------------------------- model --- */
@@ -779,6 +828,8 @@ export class Builder {
       dictionaries: Object.fromEntries(CATEGORICAL_FIELDS.map((f) => [f, dicts[f].values])),
       // The export's own columns, row for row (Care 360, `keepRaw`); older readers ignore it.
       ...(this.raw ? { raw: this.raw } : {}),
+      // Which of a state's exports it was read from (Uttar Pradesh: old or new software); older readers ignore it.
+      ...(this.layout ? { layout: this.layout } : {}),
       dateRange: { minDay: this.minDay, maxDay: this.maxDay },
       penaltyDays: state.penaltyDays,
       penaltyRates: state.penaltyRates,

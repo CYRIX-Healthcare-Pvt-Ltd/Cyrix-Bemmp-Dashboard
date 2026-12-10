@@ -6,7 +6,8 @@
  * Matched loosely — case, spaces and punctuation ignored — because the export and the master
  * do not always spell a district alike. Where they differ in more than that, ALIASES says which
  * is which: the export's Balarampur, Raebareli and Sant Ravidas Nagar are the master's
- * Balrampur, Rai Bareli and Bhadohi -St Sant Ravidas.
+ * Balrampur, Rai Bareli and Bhadohi -St Sant Ravidas; the new software's (10 Dec 2026) Kheri, Badaun, Gautam Buddha
+ * Nagar and Bulandshahr are Lakhimpur Kheri, Budaun, Gautam Budh Nagar and Bulandshahar.
  */
 
 /** [district, zone, division], as the master writes them. */
@@ -96,6 +97,10 @@ const ALIASES = {
   raebareli: 'raibareli',
   santravidasnagar: 'bhadohistsantravidas',
   bhadohi: 'bhadohistsantravidas',
+  kheri: 'lakhimpurkheri',
+  badaun: 'budaun',
+  gautambuddhanagar: 'gautambudhnagar',
+  bulandshahr: 'bulandshahar',
 };
 
 const BY_DISTRICT = new Map(UP_AREAS.map(([district, zone, division]) => [key(district), { zone, division }]));
