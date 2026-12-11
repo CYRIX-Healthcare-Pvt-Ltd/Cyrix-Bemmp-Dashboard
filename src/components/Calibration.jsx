@@ -208,7 +208,7 @@ function VisitForm({ me, onDone }) {
       <label className="cal-field"><span>Facility</span>
         <select className="mt-select" value={f.facility} disabled={!f.district} onChange={(e) => set('facility', e.target.value)}>
           <option value="">Choose</option>
-          {facilities.map((s) => <option key={s}>{s}</option>)}
+          {facilities.map((s) => <option key={s} value={s}>{s}</option>)}
           {f.bemmp === 'PVT' && <option value="__new__">New private facility…</option>}
         </select>
       </label>
