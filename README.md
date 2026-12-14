@@ -95,7 +95,7 @@ and shared through Supabase Storage.
   [Cyrix-KPI 0060–0062](https://github.com/CYRIX-Healthcare-Pvt-Ltd/Cyrix-KPI/tree/main/supabase/migrations)
   (`is_admin` renamed `bemmp_is_admin` there).
 - `0010` onward came after the move and are applied to the shared project
-  from here, by hand (`0107` as of 7 Dec 2026):
+  from here, by hand (`0115` as of 14 Dec 2026; there is no `0111`):
 
   | Migrations | What they cover |
   |---|---|
@@ -108,7 +108,13 @@ and shared through Supabase Storage.
   | 0094–0095, 0099–0100 | Care 360 ticket tracker: ticket status (incl. Software), status upload, Pending Call - Master columns, the Revive Lab ticket against a call |
   | 0101 | The state check runs once a query, not once a row (KL tracker timeouts) |
   | 0102, 0106 | Trackers: the Revive Lab request found by its ticket; PI/PR/PO from Procurement fill blanks |
-  | 0103–0104, 0107 | Calibration sub-module (from the Workload Tracker Apps Script): visit and coordinator forms, SW Admin people, a per-person module; `?open=<module>` opens it from a link |
+  | 0103–0104, 0107, 0110 | Calibration sub-module (from the Workload Tracker Apps Script): visit and coordinator forms, SW Admin people, a per-person module; `?open=<module>` opens it from a link; report photos saved under either sign-in id |
+  | 0108–0109 | Medtronic Daily tracker: the Google call log as Medtronic's second sub-module |
+  | 0112–0115 | One time service (OTS): raised by a Sales engineer or Sales coordinator, worked by Service coordinator, Team Lead and engineer, billed by the Sales coordinator; spares raise `QR-<OTS no>` in the quotation tracker. Open only to the test login Henry - Test (E9999) for now, who plays every role |
+
+  Uttar Pradesh now takes the new software's TM export as well as the old one:
+  each upload replaces only its own software's tickets (`shared/upMerge.mjs`).
+  Errors from localhost and the office network are not reported to Ops.
 
   Quotation mail goes through KPI's `qt-mail` edge function. Run a migration
   with
