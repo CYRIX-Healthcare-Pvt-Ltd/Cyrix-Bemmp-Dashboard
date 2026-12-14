@@ -155,7 +155,7 @@ function EngPick({ all, value, onChange, saved, onSave }) {
           </div>
           <div className="cal-eng-foot">
             <button type="button" className="mt-btn" disabled={!value.length} onClick={() => onChange([])}>Clear</button>
-            <button type="button" className="mt-btn cal-eng-save" disabled={same} onClick={onSave}>{same ? 'Saved as default' : 'Save as default'}</button>
+            <button type="button" className="mt-btn cal-eng-save" disabled={same} onClick={onSave}>{same && saved.length ? '✓ Saved as default' : 'Save as default'}</button>
           </div>
         </div>
       )}
