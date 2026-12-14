@@ -101,7 +101,7 @@ export default function CalibrationApp({ me, profile, narrow, switcher, onSignOu
           ) : !visits ? (
             <div className="status-msg"><div className="loader" aria-hidden="true" /></div>
           ) : (
-            <div className={`tabview${busy ? ' cal-busy' : ''}`} key={tab}>
+            <div className={`tabview cal-view${busy ? ' cal-busy' : ''}`} key={tab}>
               <Period period={period} onChange={setPeriod}>
                 {tab !== 'calls' && <EngPick all={engineers} value={eng} onChange={setEng} saved={engSaved} onSave={saveEng} />}
               </Period>

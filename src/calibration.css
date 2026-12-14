@@ -232,3 +232,15 @@
 @media (max-width: 640px) {
   .tabview > .mt-period > .cal-seg, .tabview .cal-seg { display: grid; width: 100%; }
 }
+
+/* On a computer one row: Government/Private, then engineers by the side menu, the period at the far end
+   (the user, 14 Dec: "date opposite end of nav bar, near nav, all, gov ovt then all enginers"). */
+@media (min-width: 641px) {
+  .cal-view { display: flex; flex-wrap: wrap; align-items: center; column-gap: 10px; }
+  .cal-view > * { flex: 1 1 100%; min-width: 0; order: 5; }
+  .cal-view > .mt-period { display: contents; }
+  .cal-view > .mt-period > .cal-seg { order: 3; flex: 0 0 auto; margin-left: auto; margin-bottom: 14px; }
+  .cal-view > .mt-period > .mt-range { order: 4; flex: 0 0 auto; margin-bottom: 14px; }
+  .cal-view .cal-eng { order: 2; flex: 0 0 15rem; margin-bottom: 14px; }
+  .cal-view > .cal-filter { order: 1; flex: 0 0 auto; }
+}
