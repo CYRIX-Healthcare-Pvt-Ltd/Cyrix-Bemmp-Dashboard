@@ -244,3 +244,8 @@
   .cal-view .cal-eng { order: 2; flex: 0 0 15rem; margin-bottom: 14px; }
   .cal-view > .cal-filter { order: 1; flex: 0 0 auto; }
 }
+
+/* The engineer list wider than its button on a computer; names and buttons on one line (the user, 14 Dec). */
+.cal-eng-row span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cal-eng-foot .mt-btn { white-space: nowrap; }
+@media (min-width: 641px) { .cal-eng-pop { right: auto; width: 24rem; max-width: 24rem; } }

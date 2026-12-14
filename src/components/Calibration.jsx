@@ -18,16 +18,17 @@ import '../calibration.css';
 const PERIODS = [['month', 'This month'], ['all', 'All time'], ['custom', 'Custom']];
 const ROLE_WORD = { engineer: 'Engineer', coordinator: 'Coordinator', lead: 'Team lead', manager: 'Manager', observer: 'Observer' };
 
-function tabsFor(role) {
+function tabsFor(role, canEnter) {
   const t = [];
-  if (role === 'engineer' || role === 'lead' || role === 'coordinator') t.push({ id: 'new', label: 'New entry', short: 'New' }, { id: 'calls', label: 'My entries', short: 'Mine' });
+  // An observer or manager with Can enter visits (BEMMP 0118) gets the engineer's form too.
+  if (role === 'engineer' || role === 'lead' || role === 'coordinator' || canEnter) t.push({ id: 'new', label: 'New entry', short: 'New' }, { id: 'calls', label: 'My entries', short: 'Mine' });
   if (role === 'lead' || role === 'manager' || role === 'observer') t.push({ id: 'dashboard', label: 'Team summary', short: 'Team' }, { id: 'report', label: 'Records', short: 'Records' });
   return t;
 }
 
 export default function CalibrationApp({ me, profile, narrow, switcher, onSignOut }) {
   const role = me?.role ?? 'engineer';
-  const tabs = useMemo(() => tabsFor(role), [role]);
+  const tabs = useMemo(() => tabsFor(role, !!me?.can_enter), [role, me?.can_enter]);
   const [tab, setTab] = useState(tabs[0].id);
   const [period, setPeriod] = useState({ id: 'month', from: '', to: '' });
   const [visits, setVisits] = useState(null);
