@@ -779,6 +779,8 @@ export class Builder {
     // Uttar Pradesh's own columns, as the export writes them; nobody else's
     // export has them, so they stay blank there.
     for (const f of UP_TEXT_FIELDS) cols[f][i] = dicts[f].id(String(field[f] ?? '').trim());
+    // Kerala's Indent (AF), Yes / No, for KPI's first-time resolution (16 Dec: it was read but never kept).
+    cols.indent[i] = dicts.indent.id(String(field.indent ?? '').trim());
     cols.penaltyExempt[i] = isPenaltyExempt(field) ? 1 : 0;
     cols.dayRate[i] = cols.penaltyExempt[i] ? 0 : dayRateFor(state, assetValue);
     cols.bucket[i] = bucket;
