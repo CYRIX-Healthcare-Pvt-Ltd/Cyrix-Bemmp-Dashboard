@@ -5,6 +5,7 @@ import { fetchSharedDataset, publishDataset } from '../data/datasets.js';
 import { mergeUp } from '../../shared/upMerge.mjs';
 import { isConfigured, supabase } from '../data/supabase.js';
 import { publishAssets, readAssetFile } from '../data/assetMaster.js';
+import { klPmStatus, uploadKlPm } from '../data/klPm.js';
 
 /** Runs one workbook through the parser worker, reporting progress. */
 function parseInWorker(file, stateId, onProgress) {
@@ -95,6 +96,26 @@ export default function UploadPanel({
       setAssetError({ id: stateId, message: e.message });
     } finally {
       setAssetBusy(null);
+    }
+  };
+
+  // KL PM report for KPI automation (the user, 15 Dec), uploaded daily by the KL team like TM-KL.
+  const pmRef = useRef(null);
+  const [pm, setPm] = useState(null);
+  const [pmBusy, setPmBusy] = useState(null);
+  const [pmError, setPmError] = useState(null);
+  const pmReload = useCallback(() => { if (isConfigured()) klPmStatus().then(setPm); }, []);
+  useEffect(() => { pmReload(); }, [pmReload]);
+  const handlePm = async (file) => {
+    setPmError(null);
+    setPmBusy('Reading the PM report…');
+    try {
+      await uploadKlPm(file, (n, of) => setPmBusy(`Saving ${n.toLocaleString()} of ${of.toLocaleString()}…`));
+      pmReload();
+    } catch (e) {
+      setPmError(e.message);
+    } finally {
+      setPmBusy(null);
     }
   };
 
@@ -236,6 +257,13 @@ export default function UploadPanel({
         onChange={(e) => { const file = e.target.files?.[0]; if (file) handleAssets(file); }}
       />
       <input
+        ref={pmRef}
+        type="file"
+        accept=".xlsx"
+        hidden
+        onChange={(e) => { const file = e.target.files?.[0]; if (file) handlePm(file); }}
+      />
+      <input
         ref={inputRef}
         type="file"
         accept=".xlsx,.xls"
@@ -362,6 +390,14 @@ export default function UploadPanel({
                         </div>
                       )}
                       {assetError?.id === s.id && <div className="asset-error" role="alert">{assetError.message}</div>}
+                      {s.id === 'kl' && isConfigured() && (
+                        <div className="upload-sub asset-sub">
+                          {pmBusy ?? (pm?.last?.pm
+                            ? (<>{`PM report ${Number(pm.pm).toLocaleString()} · `}<span className="shared-who">{`${pm.last.pm.by} · ${ago(pm.last.pm.at)}`}</span></>)
+                            : 'No PM report')}
+                        </div>
+                      )}
+                      {s.id === 'kl' && pmError && <div className="asset-error" role="alert">{pmError}</div>}
                     </>
                   )}
                 </div>
@@ -393,6 +429,16 @@ export default function UploadPanel({
                   >
                     {s.group === 'care360' ? (up || pub ? 'Replace TM' : 'Upload TM') : (up ? 'Replace' : 'Upload')}
                   </button>
+                  {s.id === 'kl' && isConfigured() && (
+                    <button
+                      type="button"
+                      className="upload-btn"
+                      disabled={!!busy || !!pmBusy}
+                      onClick={() => { pmRef.current.value = ''; pmRef.current.click(); }}
+                    >
+                      Upload PM
+                    </button>
+                  )}
                   {s.group === 'care360' && isConfigured() && (
                     <button
                       type="button"

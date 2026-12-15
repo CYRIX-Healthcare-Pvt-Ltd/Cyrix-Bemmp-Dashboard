@@ -178,6 +178,8 @@ export async function publishDataset(state, { meta, buffer, filename }) {
   // Expert Link's ticket look-up (KPI 0332; the user, 9 Dec): the last 12 months' tickets, so a ticket typed on a
   // complaint fills itself in. Best effort: the publish has already succeeded.
   await shareTicketIndex(state, meta, buffer).catch((e) => console.warn('Expert Link ticket look-up not refreshed:', e));
+  // KPI automation (the user, 15 Dec): Kerala's tickets with the engineer's CYR ID and PI, for the KL engineers' KPIs.
+  if (state === 'kl') await shareKpiTickets(state, meta, buffer).catch((e) => console.warn('KPI tickets not refreshed:', e));
 
   /*
    * Sweep the version this one replaced. Best effort on purpose: the publish has
@@ -213,6 +215,31 @@ async function shareTicketIndex(state, meta, buffer) {
   }
   for (let i = 0; i === 0 || i < rows.length; i += 5000) {
     const { error } = await supabase.rpc('cel_ticket_put', { p_state: state, p_rows: rows.slice(i, i + 5000), p_first: i === 0 });
+    if (error) throw new Error(error.message);
+  }
+}
+
+/** Kerala's last 13 months to KPI's ka_tm_put: ticket, barcode, CYR ID (from Assigned), PI (Indent), logged, resolved. */
+async function shareKpiTickets(state, meta, buffer) {
+  const ab = buffer instanceof ArrayBuffer ? buffer : buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength);
+  const col = (n) => { const i = meta.columns.indexOf(n); return i < 0 ? null : new Int32Array(ab, i * meta.rows * 4, meta.rows); };
+  const d = meta.dictionaries ?? {};
+  const word = (k, a, i) => (!a || a[i] < 0 || !d[k] ? '' : String(d[k][a[i]] ?? ''));
+  const iso = (n) => (n > 0 ? new Date((n - 25569) * 86400000).toISOString().slice(0, 10) : null);
+  const [tp, tn, bc, en, ix, lg, rs] = ['ticketPrefix', 'ticketNo', 'barcode', 'engineer', 'indent', 'loggedDay', 'resolvedDay'].map(col);
+  if (!tn || !lg) return;
+  const since = Math.floor(Date.now() / 86400000) + 25569 - 400;
+  const rows = [];
+  for (let i = 0; i < meta.rows; i++) {
+    if (lg[i] < since) continue;
+    const t = word('ticketPrefix', tp, i) + (tn[i] < 0 ? '' : tn[i]);
+    if (!t) continue;
+    const cyr = (/^\s*(CYR\d+)/i.exec(word('engineer', en, i)) ?? [])[1] ?? '';
+    const pi = word('indent', ix, i).trim().toLowerCase();
+    rows.push({ t, b: word('barcode', bc, i), c: cyr.toUpperCase(), p: pi === 'yes' ? true : pi === 'no' ? false : null, l: iso(lg[i]), r: rs ? iso(rs[i]) : null });
+  }
+  for (let i = 0; i === 0 || i < rows.length; i += 5000) {
+    const { error } = await supabase.rpc('ka_tm_put', { p_state: state, p_rows: rows.slice(i, i + 5000), p_first: i === 0 });
     if (error) throw new Error(error.message);
   }
 }

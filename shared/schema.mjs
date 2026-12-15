@@ -265,6 +265,8 @@ export const STATES = [
       H: 'model', I: 'department', J: 'deviceGroup', K: 'equipment', L: 'equipmentType',
       N: 'manufacturer', V: 'status', W: 'engineer', X: 'parkedReason',
       Z: 'serviceRequestType', AG: 'lifecycle',
+      // "Indent": a PI raised on the call, Yes / No — for KPI's first-time resolution (the user, 15 Dec).
+      AF: 'indent',
     },
     numeric: {
       P: 'loggedDay', Q: 'resolvedDay', AI: 'downDays',
@@ -469,6 +471,8 @@ export const COLUMNS = [
   // Uttar Pradesh's, appended — see datasetFrom for why the end is the only
   // safe place. Blank for Kerala and Andhra, whose exports do not have them.
   'division', 'serialNo', 'contactNo', 'receivedAt', 'respondedAt', 'attendedAt', 'completedAt',
+  // Kerala's Indent (AF), appended for KPI automation (15 Dec); blank elsewhere.
+  'indent',
 ];
 
 /** Uttar Pradesh's text columns, blank in every other state's artifact. */
@@ -478,7 +482,7 @@ export const CATEGORICAL_FIELDS = [
   'ticketPrefix', 'barcode', 'zone', 'district', 'facilityType', 'facilityName',
   'model', 'department', 'deviceGroup', 'equipment', 'equipmentType', 'manufacturer',
   'status', 'engineer', 'lifecycle', 'parkedReason', 'serviceRequestType',
-  ...UP_TEXT_FIELDS,
+  ...UP_TEXT_FIELDS, 'indent',
 ];
 
 /**
