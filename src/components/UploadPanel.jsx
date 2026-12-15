@@ -104,6 +104,13 @@ export default function UploadPanel({
   const [pm, setPm] = useState(null);
   const [pmBusy, setPmBusy] = useState(null);
   const [pmError, setPmError] = useState(null);
+  // Test logins only for now (the user, 15 Dec).
+  const [pmTest, setPmTest] = useState(false);
+  useEffect(() => {
+    if (!isConfigured()) return;
+    supabase.auth.getUser().then(({ data }) => data.user && supabase.from('profile').select('code').eq('id', data.user.id).maybeSingle())
+      .then((r) => setPmTest(['E6666', 'E7777', 'E8888', 'E9999'].includes(String(r?.data?.code ?? '').toUpperCase())), () => {});
+  }, []);
   const pmReload = useCallback(() => { if (isConfigured()) klPmStatus().then(setPm); }, []);
   useEffect(() => { pmReload(); }, [pmReload]);
   const handlePm = async (file) => {
@@ -390,7 +397,7 @@ export default function UploadPanel({
                         </div>
                       )}
                       {assetError?.id === s.id && <div className="asset-error" role="alert">{assetError.message}</div>}
-                      {s.id === 'kl' && isConfigured() && (
+                      {s.id === 'kl' && pmTest && (
                         <div className="upload-sub asset-sub">
                           {pmBusy ?? (pm?.last?.pm
                             ? (<>{`PM report ${Number(pm.pm).toLocaleString()} · `}<span className="shared-who">{`${pm.last.pm.by} · ${ago(pm.last.pm.at)}`}</span></>)
@@ -429,7 +436,7 @@ export default function UploadPanel({
                   >
                     {s.group === 'care360' ? (up || pub ? 'Replace TM' : 'Upload TM') : (up ? 'Replace' : 'Upload')}
                   </button>
-                  {s.id === 'kl' && isConfigured() && (
+                  {s.id === 'kl' && pmTest && (
                     <button
                       type="button"
                       className="upload-btn"

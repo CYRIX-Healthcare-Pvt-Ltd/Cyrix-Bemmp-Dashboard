@@ -179,7 +179,9 @@ export async function publishDataset(state, { meta, buffer, filename }) {
   // complaint fills itself in. Best effort: the publish has already succeeded.
   await shareTicketIndex(state, meta, buffer).catch((e) => console.warn('Expert Link ticket look-up not refreshed:', e));
   // KPI automation (the user, 15 Dec): Kerala's tickets with the engineer's CYR ID and PI, for the KL engineers' KPIs.
-  if (state === 'kl') await shareKpiTickets(state, meta, buffer).catch((e) => console.warn('KPI tickets not refreshed:', e));
+  // Test logins only for now (the user, 15 Dec).
+  const testCode = ['E6666', 'E7777', 'E8888', 'E9999'].includes(String(uploader.code ?? '').toUpperCase());
+  if (state === 'kl' && testCode) await shareKpiTickets(state, meta, buffer).catch((e) => console.warn('KPI tickets not refreshed:', e));
 
   /*
    * Sweep the version this one replaced. Best effort on purpose: the publish has
