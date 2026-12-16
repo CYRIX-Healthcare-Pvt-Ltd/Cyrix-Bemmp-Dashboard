@@ -52,7 +52,8 @@ export const findPerson = (q) => rpc('qt_find_person', { p_q: q });
 const STEP_FN = {
   coord_initial: 'qt_coord_initial', tl_clarify: 'qt_tl_reply', purchase_rates: 'qt_purchase_rates', pv: 'qt_pv',
   coord_quote: 'qt_coord_quote', eng_quote: 'qt_eng_quote', coord_pr: 'qt_coord_pr',
-  sales_quote: 'qt_coord_quote', sales_approval: 'qt_eng_quote',  // an OTS spare (BEMMP 0114): the same forms and calls purchase_dispatch: 'qt_purchase_dispatch', coord_decide: 'qt_coord_decide',
+  sales_quote: 'qt_coord_quote', sales_approval: 'qt_eng_quote',  // an OTS spare (BEMMP 0114): the same forms and calls
+  purchase_dispatch: 'qt_purchase_dispatch', coord_decide: 'qt_coord_decide',
   receipt: 'qt_receipt_with_signed', observation: 'qt_receipt_with_signed', purchase_faulty: 'qt_purchase_faulty',
   return_dispatch: 'qt_return_dispatch', purchase_replacement: 'qt_replacement', eng_fix: 'qt_eng_fix',
 };

@@ -114,14 +114,22 @@ test('every column since was appended, so older artifacts stay a prefix', () => 
   // published before it would be refused and every state would have to be
   // re-uploaded before the dashboard drew anything at all. installedDay came
   // first; Uttar Pradesh's columns after it.
-  assert.deepEqual(COLUMNS.slice(-1 - UP_TEXT_FIELDS.length), ['installedDay', ...UP_TEXT_FIELDS]);
+  // Kerala's Indent after them (KPI automation, 15 Dec).
+  assert.deepEqual(COLUMNS.slice(-2 - UP_TEXT_FIELDS.length), ['installedDay', ...UP_TEXT_FIELDS, 'indent']);
 });
 
 test("an artifact from before Uttar Pradesh's columns is still readable", () => {
-  const older = COLUMNS.slice(0, COLUMNS.length - UP_TEXT_FIELDS.length);
+  const older = COLUMNS.slice(0, COLUMNS.length - UP_TEXT_FIELDS.length - 1);
   const ds = datasetFrom(...artifact(older, FORMAT_VERSION));
   older.forEach((name, i) => assert.equal(ds.cols[name][0], i + 1, name));
-  for (const f of UP_TEXT_FIELDS) assert.equal(ds.cols[f], undefined, f);
+  for (const f of [...UP_TEXT_FIELDS, 'indent']) assert.equal(ds.cols[f], undefined, f);
+});
+
+test('an artifact from before Indent is still readable', () => {
+  const older = COLUMNS.slice(0, -1);
+  const ds = datasetFrom(...artifact(older, FORMAT_VERSION));
+  older.forEach((name, i) => assert.equal(ds.cols[name][0], i + 1, name));
+  assert.equal(ds.cols.indent, undefined);
 });
 
 /* ------------------------------------------------------ the date format --- */

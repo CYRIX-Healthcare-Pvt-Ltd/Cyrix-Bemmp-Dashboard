@@ -18,16 +18,17 @@ import '../calibration.css';
 const PERIODS = [['month', 'This month'], ['all', 'All time'], ['custom', 'Custom']];
 const ROLE_WORD = { engineer: 'Engineer', coordinator: 'Coordinator', lead: 'Team lead', manager: 'Manager', observer: 'Observer' };
 
-function tabsFor(role) {
+function tabsFor(role, canEnter) {
   const t = [];
-  if (role === 'engineer' || role === 'lead' || role === 'coordinator') t.push({ id: 'new', label: 'New entry', short: 'New' }, { id: 'calls', label: 'My entries', short: 'Mine' });
+  // An observer or manager with Can enter visits (BEMMP 0118) gets the engineer's form too.
+  if (role === 'engineer' || role === 'lead' || role === 'coordinator' || canEnter) t.push({ id: 'new', label: 'New entry', short: 'New' }, { id: 'calls', label: 'My entries', short: 'Mine' });
   if (role === 'lead' || role === 'manager' || role === 'observer') t.push({ id: 'dashboard', label: 'Team summary', short: 'Team' }, { id: 'report', label: 'Records', short: 'Records' });
   return t;
 }
 
 export default function CalibrationApp({ me, profile, narrow, switcher, onSignOut }) {
   const role = me?.role ?? 'engineer';
-  const tabs = useMemo(() => tabsFor(role), [role]);
+  const tabs = useMemo(() => tabsFor(role, !!me?.can_enter), [role, me?.can_enter]);
   const [tab, setTab] = useState(tabs[0].id);
   const [period, setPeriod] = useState({ id: 'month', from: '', to: '' });
   const [visits, setVisits] = useState(null);
@@ -65,6 +66,22 @@ export default function CalibrationApp({ me, profile, narrow, switcher, onSignOu
 
   const mine = useMemo(() => ({ v: (visits ?? []).filter((e) => e.mine), c: (coords ?? []).filter((e) => e.mine) }), [visits, coords]);
 
+  // Chosen engineers (the user, 14 Dec: "after that date filter add engineer filter ie check box, and need option to
+  // save it as default, so even after logout/close, when opening only that eng data"): kept per person on this device.
+  const engKey = `cal_eng_default_${profile?.id ?? me?.ecode ?? ''}`;
+  const readEng = () => { try { const v = JSON.parse(localStorage.getItem(engKey) ?? 'null'); return Array.isArray(v) ? v : []; } catch { return []; } };
+  const [eng, setEng] = useState(readEng);
+  const [engSaved, setEngSaved] = useState(readEng);
+  const engIds = useMemo(() => new Set(eng.map((x) => x.id)), [eng]);
+  const keyOf = (e) => e.employee_id ?? e.ecode;
+  const shownVisits = useMemo(() => (visits && engIds.size ? visits.filter((e) => engIds.has(keyOf(e))) : visits), [visits, engIds]);
+  const engineers = useMemo(() => {
+    const m = new Map(eng.map((x) => [x.id, x]));
+    for (const e of visits ?? []) if (!m.has(keyOf(e))) m.set(keyOf(e), { id: keyOf(e), name: e.name, ecode: e.ecode });
+    return [...m.values()].sort((a, b) => String(a.name).localeCompare(String(b.name)));
+  }, [visits, eng]);
+  const saveEng = () => { try { localStorage.setItem(engKey, JSON.stringify(eng)); } catch { /* memory only */ } setEngSaved(eng); setToast(eng.length ? `Saved: opens with ${eng.length} ${eng.length === 1 ? 'engineer' : 'engineers'}.` : 'Saved: opens with all engineers.'); };
+
   return (
     <div className="app">
       <ProjectMasthead profile={profile} narrow={narrow} sub={`Calibration · ${ROLE_WORD[role]}`} right={switcher} onSignOut={onSignOut} />
@@ -85,13 +102,15 @@ export default function CalibrationApp({ me, profile, narrow, switcher, onSignOu
           ) : !visits ? (
             <div className="status-msg"><div className="loader" aria-hidden="true" /></div>
           ) : (
-            <div className={`tabview${busy ? ' cal-busy' : ''}`} key={tab}>
-              <Period period={period} onChange={setPeriod} />
+            <div className={`tabview cal-view${busy ? ' cal-busy' : ''}`} key={tab}>
+              <Period period={period} onChange={setPeriod}>
+                {tab !== 'calls' && <EngPick all={engineers} value={eng} onChange={setEng} saved={engSaved} onSave={saveEng} />}
+              </Period>
               {tab === 'calls' && (role === 'coordinator'
                 ? <CoordTable rows={mine.c} own onChanged={reload} />
                 : <VisitTable rows={mine.v} own profile={profile} onChanged={reload} label="my-entries" />)}
-              {tab === 'dashboard' && <Summary visits={visits} coords={coords} />}
-              {tab === 'report' && <Records visits={visits} coords={coords} period={period} />}
+              {tab === 'dashboard' && <Summary visits={shownVisits} coords={coords} />}
+              {tab === 'report' && <Records visits={shownVisits} coords={coords} period={period} />}
             </div>
           )}
         </div>
@@ -100,7 +119,51 @@ export default function CalibrationApp({ me, profile, narrow, switcher, onSignOu
   );
 }
 
-function Period({ period, onChange }) {
+/** Engineers to show, ticked from a list with search; Save as default keeps the choice for the next opening. */
+function EngPick({ all, value, onChange, saved, onSave }) {
+  const [open, setOpen] = useState(false);
+  const [q, setQ] = useState('');
+  const box = useRef(null);
+  useEffect(() => {
+    if (!open) return undefined;
+    const off = (e) => { if (box.current && !box.current.contains(e.target)) setOpen(false); };
+    const esc = (e) => { if (e.key === 'Escape') setOpen(false); };
+    document.addEventListener('pointerdown', off);
+    document.addEventListener('keydown', esc);
+    return () => { document.removeEventListener('pointerdown', off); document.removeEventListener('keydown', esc); };
+  }, [open]);
+  const on = new Set(value.map((x) => x.id));
+  const w = q.trim().toLowerCase();
+  const list = all.filter((p) => !w || `${p.name} ${p.ecode}`.toLowerCase().includes(w));
+  const flip = (p) => onChange(on.has(p.id) ? value.filter((x) => x.id !== p.id) : [...value, p]);
+  const same = JSON.stringify([...on].sort()) === JSON.stringify(saved.map((x) => x.id).sort());
+  const label = !value.length ? 'All engineers' : value.length === 1 ? value[0].name : `${value.length} engineers`;
+  return (
+    <div className="cal-eng" ref={box}>
+      <button type="button" className={`mt-select cal-eng-btn${value.length ? ' on' : ''}`} aria-expanded={open} onClick={() => setOpen((o) => !o)}>{label}</button>
+      {open && (
+        <div className="cal-eng-pop" role="dialog" aria-label="Engineers">
+          <input className="mt-input" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Name or e-code" autoFocus />
+          <div className="cal-eng-list">
+            {list.map((p) => (
+              <label key={p.id} className="cal-eng-row">
+                <input type="checkbox" checked={on.has(p.id)} onChange={() => flip(p)} />
+                <span>{p.name}</span><em>{p.ecode}</em>
+              </label>
+            ))}
+            {!list.length && <p className="cal-eng-none">No engineer found</p>}
+          </div>
+          <div className="cal-eng-foot">
+            <button type="button" className="mt-btn" disabled={!value.length} onClick={() => onChange([])}>Clear</button>
+            <button type="button" className="mt-btn cal-eng-save" disabled={same} onClick={onSave}>{same && saved.length ? '✓ Saved as default' : 'Save as default'}</button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Period({ period, onChange, children }) {
   return (
     <div className="mt-period">
       <div className="cal-seg" role="radiogroup" aria-label="Period">
@@ -114,6 +177,7 @@ function Period({ period, onChange }) {
           <label className="mt-field"><span>To</span><input type="date" className="mt-input" max={todayIst()} value={period.to} onChange={(e) => onChange({ ...period, to: e.target.value })} /></label>
         </div>
       )}
+      {children}
     </div>
   );
 }
