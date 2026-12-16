@@ -95,20 +95,31 @@ and shared through Supabase Storage.
   [Cyrix-KPI 0060–0062](https://github.com/CYRIX-Healthcare-Pvt-Ltd/Cyrix-KPI/tree/main/supabase/migrations)
   (`is_admin` renamed `bemmp_is_admin` there).
 - `0010` onward came after the move and are applied to the shared project
-  from here, by hand (`0107` as of 7 Dec 2026):
+  from here, by hand (`0119` as of 16 Dec 2026; there is no `0111`):
 
   | Migrations | What they cover |
   |---|---|
   | 0010–0011 | Uttar Pradesh tracker, Cyra per person |
   | 0012–0013, 0051, 0072, 0077–0079, 0081–0082, 0084, 0097–0098 | The Medtronic call tracker (a manager assigns to direct reportees; an Excel of SAP no + some columns changes only those) |
   | 0014 | PM checklist |
-  | 0015–0071, 0073–0076, 0083, 0085–0089, 0092–0093, 0096, 0105 | The quotation tracker: steps, roles, photos, mails, templates, transfers, stock requests |
+  | 0015–0071, 0073–0076, 0083, 0085–0089, 0092–0093, 0096, 0105, 0116 | The quotation tracker: steps, roles, photos, mails, templates, transfers (the reporting manager too), stock requests |
+| 0119 | CAMC stops at the coordinator's check (Send to PR, From stock - ITR, or Create quotation then the customer's approval); PR says Clarify when there is no quotation |
   | 0080 | Tracker history skips sync |
   | 0090–0091 | Care 360 sharing and the AMC/CAMC asset master |
   | 0094–0095, 0099–0100 | Care 360 ticket tracker: ticket status (incl. Software), status upload, Pending Call - Master columns, the Revive Lab ticket against a call |
   | 0101 | The state check runs once a query, not once a row (KL tracker timeouts) |
   | 0102, 0106 | Trackers: the Revive Lab request found by its ticket; PI/PR/PO from Procurement fill blanks |
-  | 0103–0104, 0107 | Calibration sub-module (from the Workload Tracker Apps Script): visit and coordinator forms, SW Admin people, a per-person module; `?open=<module>` opens it from a link |
+  | 0103–0104, 0107, 0110, 0117–0118 | Calibration sub-module (from the Workload Tracker Apps Script): visit and coordinator forms, SW Admin people, a per-person module; `?open=<module>` opens it from a link; report photos saved under either sign-in id; reporting follows the employee data (no Reports to box); an Observer or Manager ticked Can enter visits gets the visit form |
+  | 0108–0109 | Medtronic Daily tracker: the Google call log as Medtronic's second sub-module |
+  | 0112–0115 | One time service (OTS): raised by a Sales engineer or Sales coordinator, worked by Service coordinator, Team Lead and engineer, billed by the Sales coordinator; spares raise `QR-<OTS no>` in the quotation tracker. Open only to the test login Henry - Test (E9999) for now, who plays every role |
+
+  Uttar Pradesh now takes the new software's TM export as well as the old one:
+  each upload replaces only its own software's tickets (`shared/upMerge.mjs`).
+  Errors from localhost and the office network are not reported to Ops.
+
+  The Kerala upload also sends KPI the TM tickets with Indent (AF) and CYR IDs,
+  and the Kerala row has Upload PM, for KPI's automatic KPIs (KPI 0348–0352;
+  the automatic figures themselves are test logins only as of 16 Dec 2026).
 
   Quotation mail goes through KPI's `qt-mail` edge function. Run a migration
   with
