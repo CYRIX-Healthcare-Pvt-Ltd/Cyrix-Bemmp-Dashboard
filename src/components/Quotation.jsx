@@ -1933,7 +1933,7 @@ function Todo({ me, list, targets, now, onOpen, onDone, sub }) {
                     <button type="button" className="mt-btn" onClick={() => onOpen(r.id, 'send_back')}>Send back</button>
                     <button type="button" data-role="coordinator" className="mt-go" onClick={() => ask({
                       title: `Approve ${r.no}?`, lines: [`${r.spare} × ${r.qty} · ${r.hospital ?? 'Stock'}`, person(r.engineer_name, r.engineer_code),
-                        (r.category ?? '').toUpperCase() === 'CAMC' ? 'CAMC: straight to PR.' : 'It goes to the Coordinator.'], ok: 'Approve',
+                        'It goes to the Coordinator.'], ok: 'Approve',
                       run: () => tlApprove([r.id]), after: () => onDone(`${r.no} approved.`),
                     })}>Approve</button>
                   </div>
@@ -1957,7 +1957,7 @@ function Todo({ me, list, targets, now, onOpen, onDone, sub }) {
           )}
           {canApprove && (
             <button type="button" className="mt-go qt-bar-go" onClick={() => ask({
-              title: `Approve ${chosen.length} requests?`, lines: [names(chosen), 'Each goes to the Coordinator (CAMC straight to PR).'], ok: `Approve ${chosen.length}`,
+              title: `Approve ${chosen.length} requests?`, lines: [names(chosen), 'Each goes to the Coordinator.'], ok: `Approve ${chosen.length}`,
               run: () => tlApprove(chosen.map((r) => r.id)), after: (n) => { stop(); onDone(`${n} approved.`); },
             })}>Approve {chosen.length}</button>
           )}
@@ -2389,8 +2389,13 @@ function Flow({ r }) {
   if (r.kind !== 'request' || r.cancelled || r.step === 'cancelled') return null;
   // Completed from stock on an ITR: no PO, dispatch or receipt, the ITR in their place (0062).
   const path = r.itr_no ? [...FLOW.slice(0, 5), ['From stock (ITR)', ['completed']]] : FLOW;
-  const stages = isCamc(r) ? path.filter(([, , priced]) => !priced) : path;
   const been = new Set((r.events ?? []).flatMap((e) => [e.step, e.to_step]).filter(Boolean));
+  // A CAMC request with a quotation made (0119) shows Quotation and Customer approval; Pricing stays out.
+  const quoted = been.has('coord_quote') || ['coord_quote', 'eng_quote'].includes(r.step);
+  // CAMC: the Coordinator's check in place of Pricing (0119), its quotation stages only when one was made.
+  const stages = isCamc(r)
+    ? path.flatMap((st) => (st[0] === 'Pricing' ? [['Coordinator', ['coord_initial']]] : !st[2] || quoted ? [st] : []))
+    : path;
   const at = stages.findIndex(([, steps]) => steps.includes(r.step));
   return (
     <section className="mt-card-block">
@@ -2723,7 +2728,7 @@ function TlReview({ r, preset, onDone }) {
         <button type="button" className="mt-btn qt-btn-line-bad" onClick={() => decline('reject')}>Reject</button>
         <button type="button" data-role="engineer" className="mt-btn" onClick={() => decline('send_back')}>Send back</button>
         <button type="button" data-role="coordinator" className="mt-go" onClick={() => { clear(); ask({
-          title: `Approve ${r.no}?`, lines: [`${v.spare} × ${v.qty} · ${r.hospital ?? 'Stock'}`, who, camc ? 'CAMC: straight to PR.' : 'It goes to the Coordinator.'], ok: 'Approve',
+          title: `Approve ${r.no}?`, lines: [`${v.spare} × ${v.qty} · ${r.hospital ?? 'Stock'}`, who, 'It goes to the Coordinator.'], ok: 'Approve',
           run: () => tlApprove([r.id], { ...v, qty: Number(v.qty), photos, equipment_photos: eqPhotos }), after: () => onDone(`${r.no} approved.`),
         }); }}>Approve</button>
       </div>
@@ -2783,7 +2788,8 @@ function CoordInitial({ r, onDone }) {
       <div className={both && !v.contract ? 'qt-faded' : undefined}>
       {/* Ways forward big on top, side actions small below (the user, 1 Dec: option A). */}
       <Choice value={a} onChange={setA} main={camc
-        ? [['camc_pr', 'Send to PR', 'good', 'coordinator'], ['itr', 'From stock - ITR', 'good', 'coordinator']]
+        // CAMC: a quotation when the customer needs one, then the engineer's customer approval as for AMC (16 Dec; 0119).
+        ? [['camc_pr', 'Send to PR', 'good', 'coordinator'], ['itr', 'From stock - ITR', 'good', 'coordinator'], ['to_quote', 'Create quotation', 'good', 'coordinator']]
         : [['to_purchase', 'Ask Purchase for rates', 'good', 'purchase'], ['sap', 'SAP rate', 'good', 'coordinator'], ['to_quote', 'Create quotation', 'good', 'engineer']]}
         options={[['hold', 'Hold', 'good', 'coordinator'], ['ask_tl', 'Clarify with Team Lead', 'good', 'team_lead'], ['close', 'Close', 'bad']]} />
       </div>
@@ -2820,7 +2826,7 @@ function CoordInitial({ r, onDone }) {
       {a === 'hold' && <button type="button" data-role="coordinator" className="mt-go" onClick={() => needContract() && s.go(`Put ${r.no} on hold?`, [v.note], 'Hold', p, `${r.no} is on hold.`)}>Hold</button>}
       {a === 'itr' && <button type="button" data-role="coordinator" className="mt-go" onClick={() => needContract() && s.need([[v.itr_no, 'Write the ITR no.'], [v.itr_date, 'Choose the ITR date.'], [v.item_code, 'Write the item code.'], [Number(v.approved_qty) > 0, 'Write the approved qty.']]) && s.go(`Complete ${r.no} from stock?`, [`ITR ${v.itr_no} · ${dayText(v.itr_date)}`, `Item ${v.item_code} × ${v.approved_qty}`, v.note], 'Complete', p, `${r.no} completed from stock.`)}>Complete from stock</button>}
       {a === 'camc_pr' && <button type="button" data-role="coordinator" className="mt-go" onClick={() => needContract() && s.go(`Send ${r.no} to PR?`, ['CAMC: no pricing, straight to PR.'], 'Send to PR', p, `${r.no} is at PR.`)}>Send to PR</button>}
-      {a === 'to_quote' && <button type="button" data-role="engineer" className="mt-go" onClick={() => needContract() && s.go(`Create the quotation for ${r.no}?`, ['Purchase rates skipped.'], 'Create quotation', p, `${r.no} is at Quotation.`)}>Create quotation</button>}
+      {a === 'to_quote' && <button type="button" data-role="engineer" className="mt-go" onClick={() => needContract() && s.go(`Create the quotation for ${r.no}?`, [camc ? 'CAMC: the quotation, the customer\'s approval by the engineer, then PR.' : 'Purchase rates skipped.'], 'Create quotation', p, `${r.no} is at Quotation.`)}>Create quotation</button>}
       {a === 'to_purchase' && <button type="button" data-role="purchase" className="mt-go" onClick={() => needContract() && s.go(`Send ${r.no} to Purchase?`, ['Purchase gives the rates.'], 'Send', p, `${r.no} sent to Purchase.`)}>Send to Purchase</button>}
       {a === 'ask_tl' && <button type="button" data-role="team_lead" className="mt-go" onClick={() => s.need([[!both || v.contract, 'Choose the contract.'], [v.note, 'Write the question.']]) && s.go(`Clarify ${r.no} with the Team Lead?`, [r.team_lead_name, v.note], 'Send', p, `Sent to ${r.team_lead_name ?? 'the Team Lead'}.`)}>Clarify with Team Lead</button>}
       {a === 'close' && <button type="button" className="mt-go qt-btn-bad" onClick={() => s.need([...(both ? [[v.contract, 'Choose the contract.']] : []), [v.note, 'Write the reason.']]) && s.go(`Close ${r.no}?`, [person(r.engineer_name, r.engineer_code), [both && v.contract, v.pr_no && `PR ${v.pr_no}`, v.pr_date && dayText(v.pr_date)].filter(Boolean).join(' · ') || null, v.note], 'Close', p, `${r.no} closed.`, 'bad')}>Close the request</button>}
@@ -3132,10 +3138,14 @@ function CoordPr({ r, onDone }) {
   const [pick, setPick] = useState(r.picked ?? (r.comp_rate != null ? 'compatible' : 'original'));
   const price = pick === 'original' ? withTax(r.orig_rate, r.orig_tax) : withTax(r.comp_rate, r.comp_tax);
   const p = { ...v, action: a, quote: 'no', approved_qty: Number(v.approved_qty), ...(canPick ? { picked: pick } : {}) };
+  const camc = isCamc(r);
+  const quoted = (r.events ?? []).some((e) => e.to_step === 'coord_quote');
   return (
     <>
       <Quotes r={{ ...r, picked: pick }} onPick={canPick ? setPick : undefined} />
-      <Choice value={a} onChange={setA} options={[['pr', 'Request PO', 'good', 'purchase'], ['itr', 'From stock - ITR', 'good', 'coordinator'], ['clarify', 'Clarify quote', 'good', 'engineer'], ['hold', 'Hold', 'good', 'coordinator'], ['cancel', 'Cancel', 'bad']]} />
+      {/* CAMC with no quotation made: nothing to clarify about a quote, so just Clarify (the user, 16 Dec). */}
+      <Choice value={a} onChange={setA} options={[['pr', 'Request PO', 'good', 'purchase'], ['itr', 'From stock - ITR', 'good', 'coordinator'],
+        ['clarify', camc && !quoted ? 'Clarify' : 'Clarify quote', 'good', 'engineer'], ['hold', 'Hold', 'good', 'coordinator'], ['cancel', 'Cancel', 'bad']]} />
       {a === 'itr' && (
         <div className="qt-grid">
           <div className="qt-date-pair">
