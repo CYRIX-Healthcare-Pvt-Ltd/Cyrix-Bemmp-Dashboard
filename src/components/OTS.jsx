@@ -6,12 +6,13 @@ import { ProjectMasthead } from './ProjectHome.jsx';
 import { supabase } from '../data/supabase.js';
 import {
   loadOtsMe, setTestRole, loadList, loadOne, raise, accept, pickList, toTl, toEng, scopeBack, cancel, work, complete, bill,
-  KINDS, kindName, ROLES, ROLE_NAME, STEPS, roleOfStep, SUBS, subName, statusOf, toneOf, ACTIONS, FILE_KIND,
+  KINDS, kindName, ROLES, SALES_SPARE_STEPS, sendBack, resend, ROLE_NAME, STEPS, roleOfStep, SUBS, subName, statusOf, toneOf, ACTIONS, FILE_KIND,
   dayText, whenText, spanText, periodRange, money, person, uploadFile, fileUrl,
 } from '../data/ots.js';
 import { DISTRICTS, STATES } from '../data/indiaDistricts.js';
 import { QtRequestSheet, SpareCards, PhotoAdd, blankSpare } from './Quotation.jsx';
-import { accept as qtAccept, statusOf as qtStatus, stepOf as qtStepOf, roleOfStep as qtRoleOf, workOf as qtWorkOf } from '../data/quotation.js';
+import { accept as qtAccept, statusOf as qtStatus, stepOf as qtStepOf, roleOfStep as qtRoleOfStep, workOf as qtWorkOf } from '../data/quotation.js';
+const qtRoleOf = (s) => (SALES_SPARE_STEPS.has(s) ? 'sales_coordinator' : qtRoleOfStep(s));
 import '../medtronic.css';
 import '../pm.css';
 import '../quotation.css';
@@ -415,7 +416,7 @@ const waitName = (r) => ({ tl: r.tl_name, eng: r.eng_name }[r.step] ?? null);
 
 function nextLabel(r) {
   if (r.step === 'coord') return r.kind === 'scoping' ? 'Send the Excel back' : 'Send to Team Lead';
-  return { tl: 'Assign engineer', eng: 'Update', bill: 'Billing' }[r.step] ?? 'Open';
+  return { back: 'Correct and send again', tl: 'Assign engineer', eng: 'Update', bill: 'Billing' }[r.step] ?? 'Open';
 }
 
 const what = (r) => [r.equipment, r.make, r.model].filter(Boolean).join(' · ');
@@ -614,7 +615,7 @@ const FLOWS = {
 function Flow({ r }) {
   if (r.step === 'cancelled') return null;
   const stages = [['Raised', 'raise'], ...(FLOWS[r.kind] ?? []), [r.step === 'billed' ? 'Billed' : 'Closed', 'end']];
-  const at = stages.findIndex(([, s]) => s === r.step);
+  const at = r.step === 'back' ? 0 : stages.findIndex(([, s]) => s === r.step);
   return (
     <section className="mt-card-block">
       <span className="mt-block-label qt-tl-head">Flow</span>
@@ -643,6 +644,7 @@ function Facts({ r, now }) {
       <Fact label="Type of service">{kindName(r.kind)}</Fact>
       <Fact label="Hospital" sub={[r.district, r.state].filter(Boolean).join(', ')}>{r.hospital}</Fact>
       <Fact label="Responsible person" sub={tel ? <a className="ots-tel" href={`tel:${tel}`}><Icon d={I.phone} size={13} />{r.contact_phone}</a> : r.contact_phone}>{r.contact_name}</Fact>
+      {r.step === 'back' && <Fact label="Sent back">{r.back_note}</Fact>}
       <Fact label="Order received" sub={r.order_received ? null : r.order_note}>{r.order_received ? 'Yes' : 'No'}</Fact>
       <Fact label="Equipment" sub={[r.make, r.model, r.serial && `Serial ${r.serial}`].filter(Boolean).join(' · ')}>{r.equipment}</Fact>
       <Fact label="Complaint">{r.complaint}</Fact>
@@ -654,7 +656,7 @@ function Facts({ r, now }) {
       <Fact label="Work" sub={r.work_note}>{r.work_status ? (r.work_status === 'completed' ? 'Completed' : r.work_status === 'hold' ? 'On hold' : `Pending${r.work_sub ? ` · ${subName(r.work_sub)}` : ''}`) : null}</Fact>
       <Fact label="Completed note">{r.done_note}</Fact>
       <Fact label="Sales coordinator">{r.sales_coord_name}</Fact>
-      <Fact label="Billing" sub={r.billed ? [r.bill_note, whenText(r.billed_at)].filter(Boolean).join(' · ') : r.bill_note}>{r.billed === true ? `${money(r.bill_value)} without tax` : r.billed === false ? 'Not billed' : null}</Fact>
+      <Fact label="Billing" sub={r.billed ? [r.bill_note, whenText(r.billed_at)].filter(Boolean).join(' · ') : r.bill_note}>{r.billed === true ? (r.bill_unit != null ? `Unit ${money(r.bill_unit)} · total ${money(r.bill_value)} with tax` : `${money(r.bill_value)} without tax`) : r.billed === false ? 'Not billed' : null}</Fact>
       <Fact label="Total TAT" sub={r.done ? `Closed ${whenText(r.closed_at)}` : 'Still open'}>{total}</Fact>
     </section>
   );
@@ -736,6 +738,7 @@ function Action({ r, onDone, onFinish }) {
       </section>
     );
   }
+  if (r.step === 'back') return <section className="qt-action" data-role={role}><p className="qt-action-title">Correct and send again</p><RaiseForm back={r} onDone={onFinish} /></section>;
   const F = r.step === 'coord' ? (r.kind === 'scoping' ? ScopeBack : ToTl) : r.step === 'tl' ? ToEng : r.step === 'eng' ? EngWork : r.step === 'bill' ? Billing : null;
   if (!F) return null;
   const title = r.step === 'coord' ? nextLabel(r) : r.step === 'tl' ? 'Assign engineer' : r.step === 'eng' ? statusOf(r) : 'Billing';
@@ -776,6 +779,7 @@ function ToTl({ r, onDone }) {
       <PeoplePick id={r.id} label="Team Lead" role="team_lead" value={f.v.tl} onChange={(p) => { f.set('tl', p); clear(); }} bad={f.bad.has('tl')} />
       <button type="button" data-role="team_lead" className="mt-go" onClick={send}>Send to Team Lead</button>
       <Err text={err} at={at} />
+      <SendBackBox r={r} onDone={onDone} />
       <CancelBox r={r} onDone={onDone} />
       {box}
     </>
@@ -803,7 +807,7 @@ function ToEng({ r, onDone }) {
 }
 
 /** Files picked here go up at once into the OTS's folder; the press that sends names them. */
-function FileAdd({ folder, files, onChange, accept: types, label }) {
+function FileAdd({ folder, files, onChange, accept: types, label, max = 5 }) {
   const input = useRef(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState(null);
@@ -811,7 +815,7 @@ function FileAdd({ folder, files, onChange, accept: types, label }) {
     setBusy(true); setErr(null);
     try {
       const out = [...files];
-      for (const file of [...list].slice(0, 5 - files.length)) out.push(await uploadFile(folder, file));
+      for (const file of [...list].slice(0, max - files.length)) out.push(await uploadFile(folder, file));
       onChange(out);
     } catch (e) { setErr(e.message); } finally { setBusy(false); if (input.current) input.current.value = ''; }
   };
@@ -824,7 +828,7 @@ function FileAdd({ folder, files, onChange, accept: types, label }) {
           <button type="button" className="ots-file-x" onClick={() => onChange(files.filter((y) => y.path !== x.path))} aria-label={`Remove ${x.name}`}><Icon d={I.x} size={14} /></button>
         </div>
       ))}
-      {files.length < 5 && (
+      {files.length < max && (
         <button type="button" className="ots-add" onClick={() => input.current?.click()} disabled={busy}>
           <Icon d={I.plus} size={18} />{busy ? 'Adding…' : label}
         </button>
@@ -852,9 +856,36 @@ function ScopeBack({ r, onDone }) {
       <Field label="Remarks" wide><textarea rows={2} value={f.v.note} onChange={(e) => f.set('note', e.target.value)} /></Field>
       <button type="button" data-role="sales_engineer" className="mt-go" onClick={send}>Send back to {r.raised_name}</button>
       <Err text={err} at={at} />
+      <SendBackBox r={r} onDone={onDone} />
       <CancelBox r={r} onDone={onDone} />
       {box}
     </>
+  );
+}
+
+/** The Service coordinator sends it back to whoever raised it, with why; they correct it and send it again (0120). */
+function SendBackBox({ r, onDone }) {
+  const [open, setOpen] = useState(false);
+  const f = useForm({ why: '' });
+  const [ask, box] = useAsk();
+  const [err, show, clear, at] = useErr();
+  if (!open) return <button type="button" className="qt-side-choice ots-cancel" data-role="sales_engineer" onClick={() => setOpen(true)}>Send back to {r.raised_name}</button>;
+  const go = () => {
+    clear();
+    if (!f.check([[f.v.why.trim(), 'why', 'Write what to correct.']], show)) return;
+    ask({ title: `Send ${r.no} back to ${r.raised_name}?`, lines: [`${kindName(r.kind)} · ${r.hospital}, ${r.district}`, f.v.why.trim()], ok: 'Send back', no: 'Back',
+      run: () => sendBack(r.id, f.v.why.trim()), after: onDone });
+  };
+  return (
+    <div className="ots-cancel-box">
+      <Field label="What to correct" wide bad={f.bad.has('why')}><textarea rows={2} value={f.v.why} autoFocus onChange={(e) => { f.set('why', e.target.value); clear(); }} /></Field>
+      <div className="ots-yn">
+        <button type="button" className="mt-btn" onClick={() => { setOpen(false); f.set('why', ''); f.clearBad(); clear(); }}>Back</button>
+        <button type="button" className="mt-go" data-role="sales_engineer" onClick={go}>Send back</button>
+      </div>
+      <Err text={err} at={at} />
+      {box}
+    </div>
   );
 }
 
@@ -975,24 +1006,25 @@ function EngWork({ r, onDone, onChanged }) {
   );
 }
 
-/** The Sales coordinator: Billed with the value without tax closes it; Not billed keeps it open, with why. */
+/** The Sales coordinator: Billed with the unit price with tax and the total closes it; Not billed keeps it open, with why. */
 function Billing({ r, onDone, onChanged }) {
-  const f = useForm({ billed: null, value: '', note: '' });
+  const f = useForm({ billed: null, unit: '', value: '', note: '' });
   const [ask, box] = useAsk();
   const [err, show, clear, at] = useErr();
   const save = () => {
     clear();
     if (!f.check([
       [f.v.billed !== null, 'billed', 'Choose billed.'],
-      [f.v.billed !== true || Number(f.v.value) > 0, 'value', 'Write the billing value without tax.'],
+      [f.v.billed !== true || Number(f.v.unit) > 0, 'unit', 'Write the unit price with tax.'],
+      [f.v.billed !== true || Number(f.v.value) > 0, 'value', 'Write the total.'],
       [f.v.billed !== false || f.v.note.trim(), 'note', 'Write the reason it is not billed.'],
     ], show)) return;
     if (f.v.billed) {
-      ask({ title: `Mark ${r.no} billed?`, lines: [`${r.hospital}, ${r.district}`, `${money(f.v.value)} without tax`, f.v.note.trim() || null, 'The OTS closes.'], ok: 'Billed',
-        run: () => bill(r.id, { billed: true, value: f.v.value, note: f.v.note.trim() }), after: onDone });
+      ask({ title: `Mark ${r.no} billed?`, lines: [`${r.hospital}, ${r.district}`, `Unit price with tax ${money(f.v.unit)}`, `Total ${money(f.v.value)}`, f.v.note.trim() || null, 'The OTS closes.'], ok: 'Billed',
+        run: () => bill(r.id, { billed: true, unit: f.v.unit, value: f.v.value, note: f.v.note.trim() }), after: onDone });
     } else {
       ask({ title: `Keep ${r.no} open, not billed?`, lines: [`${r.hospital}, ${r.district}`, f.v.note.trim()], ok: 'Save',
-        run: () => bill(r.id, { billed: false, note: f.v.note.trim() }), after: (m) => { f.setV({ billed: null, value: '', note: '' }); onChanged(m); } });
+        run: () => bill(r.id, { billed: false, note: f.v.note.trim() }), after: (m) => { f.setV({ billed: null, unit: '', value: '', note: '' }); onChanged(m); } });
     }
   };
   return (
@@ -1005,7 +1037,10 @@ function Billing({ r, onDone, onChanged }) {
         </div>
       </Group>
       {f.v.billed === true && (
-        <Field label="Billing value without tax (₹)" bad={f.bad.has('value')}><MoneyInput value={f.v.value} onChange={(x) => { f.set('value', x); clear(); }} placeholder="0" /></Field>
+        <div className="pm-in-row">
+          <Field label="Unit price with tax (₹)" bad={f.bad.has('unit')}><MoneyInput value={f.v.unit} onChange={(x) => { f.set('unit', x); clear(); }} placeholder="0" /></Field>
+          <Field label="Total (₹)" bad={f.bad.has('value')}><MoneyInput value={f.v.value} onChange={(x) => { f.set('value', x); clear(); }} placeholder="0" /></Field>
+        </div>
       )}
       {f.v.billed !== null && (
         <Field label={f.v.billed ? 'Remarks' : 'Reason'} wide bad={f.bad.has('note')}>
@@ -1025,25 +1060,29 @@ const BLANK = { kind: '', state: '', district: '', hospital: '', contact_name: '
   equipment: '', make: '', model: '', serial: '', complaint: '', remarks: '' };
 
 /** A Sales engineer's or Sales coordinator's request: one page, kept as a draft until sent. */
-function RaiseForm({ me, onDone }) {
-  const key = `ots-raise-draft:${me.code ?? ''}`;
-  const [draft] = useState(() => store.get(key));
-  const f = useForm({ ...BLANK, ...(draft?.v ?? {}) });
+function RaiseForm({ me, onDone, back }) {
+  // back: an OTS the Service coordinator sent back, corrected here and sent again (0120); no draft kept.
+  const key = back ? null : `ots-raise-draft:${me.code ?? ''}`;
+  const [draft] = useState(() => (key ? store.get(key) : null));
+  const f = useForm(back ? Object.fromEntries(Object.keys(BLANK).map((k) => [k, back[k] ?? BLANK[k]])) : { ...BLANK, ...(draft?.v ?? {}) });
   const [files, setFiles] = useState(draft?.files ?? []);
-  const [id, setId] = useState(() => draft?.id ?? uuid());
+  const [photos, setPhotos] = useState(draft?.photos ?? []);
+  const [order, setOrder] = useState(draft?.order ?? []);
+  const had = (k) => (back?.file_list ?? []).filter((x) => x.kind === k).length;
+  const [id, setId] = useState(() => back?.id ?? draft?.id ?? uuid());
   const [ask, box] = useAsk();
   const [err, show, clear, at] = useErr();
   const { v } = f;
   const set = (k, x) => { f.set(k, x); clear(); };
-  const filled = Object.keys(BLANK).some((k) => v[k] !== BLANK[k]) || files.length > 0;
+  const filled = Object.keys(BLANK).some((k) => v[k] !== BLANK[k]) || files.length > 0 || photos.length > 0 || order.length > 0;
   const sent = useRef(false);
-  useEffect(() => { if (!sent.current) store.set(key, filled ? { v, files, id } : null); }, [key, filled, v, files, id]);
+  useEffect(() => { if (key && !sent.current) store.set(key, filled ? { v, files, photos, order, id } : null); }, [key, filled, v, files, photos, order, id]);
   const eq = v.kind === 'service' || v.kind === 'installation';
   // A new state keeps the district only when it is one of that state's.
   const pickState = (st) => { set('state', st); if (!DISTRICTS[st]?.includes(v.district)) f.set('district', ''); };
 
   const startAgain = () => ask({ title: 'Clear this form?', lines: [], ok: 'Clear', tone: 'bad', run: async () => {
-    f.setV(BLANK); setFiles([]); setId(uuid()); f.clearBad(); clear(); store.set(key, null);
+    f.setV(BLANK); setFiles([]); setPhotos([]); setOrder([]); setId(uuid()); f.clearBad(); clear(); store.set(key, null);
   } });
 
   const send = () => {
@@ -1054,32 +1093,34 @@ function RaiseForm({ me, onDone }) {
       [DISTRICTS[v.state]?.includes(v.district), 'district', 'Choose the district.'],
       [v.hospital.trim(), 'hospital', 'Write the hospital.'],
       [v.contact_name.trim(), 'contact_name', 'Write the responsible person.'],
-      [v.contact_phone.replace(/\D/g, '').length >= 10, 'contact_phone', 'Write the phone number (10 digits).'],
+      [v.contact_phone.replace(/\D/g, '').length === 10, 'contact_phone', 'Write the phone number (10 digits).'],
       [v.order_received !== null, 'order_received', 'Choose order received.'],
+      [v.order_received !== true || order.length + had('order') > 0, 'order', 'Add the order copy.'],
       [v.order_received !== false || v.order_note.trim(), 'order_note', 'Write the reason the order is not received.'],
       [!eq || v.equipment.trim(), 'equipment', 'Write the equipment name.'],
       [!eq || v.make.trim(), 'make', 'Write the make.'],
       [!eq || v.model.trim(), 'model', 'Write the model.'],
       [v.kind !== 'service' || v.complaint.trim(), 'complaint', 'Write the complaint.'],
-      [v.kind !== 'scoping' || files.length, 'files', 'Add the asset scoping Excel.'],
+      [v.kind !== 'scoping' || files.length + had('scope'), 'files', 'Add the asset scoping Excel.'],
     ], show)) return;
+    const p = { ...v, id, client_token: id, files: v.kind === 'scoping' ? files : [], photos, order_files: v.order_received ? order : [] };
     ask({
-      title: 'Send this OTS?',
+      title: back ? `Send ${back.no} again?` : 'Send this OTS?',
       lines: [`${kindName(v.kind)} · ${v.hospital.trim()}`, `${v.district}, ${v.state}`, `${v.contact_name.trim()} · ${v.contact_phone.trim()}`,
         v.order_received ? 'Order received' : `Order not received · ${v.order_note.trim()}`,
         eq ? [v.equipment, v.make, v.model].map((x) => x.trim()).filter(Boolean).join(' · ') : null,
         v.kind === 'scoping' ? files.map((x) => x.name).join(', ') : null,
         'It goes to the Service coordinator.'],
-      ok: 'Send',
-      run: () => raise({ ...v, id, client_token: id, files: v.kind === 'scoping' ? files : [] }),
-      after: (x) => { sent.current = true; store.set(key, null); onDone(`${x?.no ?? 'OTS'} raised.`); },
+      ok: back ? 'Send again' : 'Send',
+      run: () => (back ? resend(back.id, p) : raise(p)),
+      after: (x) => { sent.current = true; if (key) store.set(key, null); onDone(back ? x : `${x?.no ?? 'OTS'} raised.`); },
     });
   };
 
   return (
     <div className="pm-form qt-raise ots-raise">
       <section className="pm-card pm-details">
-        <div className="pm-sec-head"><h3>New OTS</h3>{filled && <button type="button" className="pm-clear" onClick={startAgain}>Clear</button>}</div>
+        {back ? <p className="qt-question"><b>Sent back:</b> {back.back_note}</p> : <div className="pm-sec-head"><h3>New OTS</h3>{filled && <button type="button" className="pm-clear" onClick={startAgain}>Clear</button>}</div>}
         <Group label="Type of service" bad={f.bad.has('kind')}>
           <div className="ots-kinds-box">
             <div className="ots-kinds">
@@ -1103,7 +1144,7 @@ function RaiseForm({ me, onDone }) {
         <Field label="Hospital" wide bad={f.bad.has('hospital')}><input value={v.hospital} onChange={(e) => set('hospital', e.target.value)} placeholder="Hospital name" /></Field>
         <div className="pm-in-row">
           <Field label="Responsible person" bad={f.bad.has('contact_name')}><input value={v.contact_name} onChange={(e) => set('contact_name', e.target.value)} placeholder="Name" /></Field>
-          <Field label="Phone" bad={f.bad.has('contact_phone')}><input type="tel" inputMode="tel" autoComplete="off" value={v.contact_phone} onChange={(e) => set('contact_phone', e.target.value)} placeholder="10 digits" /></Field>
+          <Field label="Phone" bad={f.bad.has('contact_phone')}><input type="tel" inputMode="tel" autoComplete="off" value={v.contact_phone} onChange={(e) => set('contact_phone', e.target.value.replace(/\D/g, '').slice(0, 10))} placeholder="10 digits" maxLength={10} /></Field>
         </div>
         <Group label="Order received" bad={f.bad.has('order_received')}>
           <div className="ots-yn">
@@ -1111,6 +1152,11 @@ function RaiseForm({ me, onDone }) {
             <button type="button" className="pm-choice" data-tone="bad" aria-pressed={v.order_received === false} onClick={() => set('order_received', false)}>No</button>
           </div>
         </Group>
+        {v.order_received === true && (
+          <Group label={had('order') ? `Order copy · ${had('order')} added` : 'Order copy'} bad={f.bad.has('order')}>
+            <FileAdd folder={id} files={order} onChange={(x) => { setOrder(x); clear(); }} accept={REPORT} label="Add order copy" max={3} />
+          </Group>
+        )}
         {v.order_received === false && (
           <Field label="Reason" wide bad={f.bad.has('order_note')}><textarea rows={2} value={v.order_note} onChange={(e) => set('order_note', e.target.value)} /></Field>
         )}
@@ -1134,8 +1180,11 @@ function RaiseForm({ me, onDone }) {
             <FileAdd folder={id} files={files} onChange={(x) => { setFiles(x); f.set('files', x); clear(); }} accept={EXCEL} label="Add Excel" />
           </Group>
         )}
+        <Group label={had('photo') ? `Photos · ${had('photo')} added` : 'Photos'}>
+          <FileAdd folder={id} files={photos} onChange={(x) => { setPhotos(x); clear(); }} accept="image/*" label="Add photo" max={Math.max(0, 2 - had('photo'))} />
+        </Group>
         <Field label="Remarks" wide><textarea rows={2} value={v.remarks} onChange={(e) => set('remarks', e.target.value)} /></Field>
-        <button type="button" data-role="coordinator" className="mt-go" onClick={send}>Send</button>
+        <button type="button" data-role="coordinator" className="mt-go" onClick={send}>{back ? 'Send again' : 'Send'}</button>
         <Err text={err} at={at} />
       </section>
       {box}

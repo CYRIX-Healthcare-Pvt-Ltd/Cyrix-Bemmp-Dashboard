@@ -32,6 +32,8 @@ export const cancel = (id, note) => rpc('ots_cancel', { p_id: id, p_note: note }
 export const work = (id, p) => rpc('ots_work', { p_id: id, p });
 export const complete = (id, p) => rpc('ots_complete', { p_id: id, p });
 export const bill = (id, p) => rpc('ots_bill', { p_id: id, p });
+export const sendBack = (id, note) => rpc('ots_send_back', { p_id: id, p_note: note });
+export const resend = (id, p) => rpc('ots_resend', { p_id: id, p });
 
 /* ------------------------------------------------------------ words -- */
 
@@ -47,6 +49,7 @@ export const ROLE_NAME = { ...Object.fromEntries(ROLES), viewer: 'Viewer' };
 /** Each step: who has it, and the role whose colour it wears. */
 export const STEPS = {
   coord: { who: 'Service coordinator', role: 'coordinator' },
+  back: { who: 'Sales engineer', role: 'sales_engineer' },   // sent back to whoever raised it (0120)
   tl: { who: 'Team Lead', role: 'team_lead' },
   eng: { who: 'Engineer', role: 'engineer' },
   bill: { who: 'Sales coordinator', role: 'sales_coordinator' },
@@ -55,6 +58,9 @@ export const STEPS = {
   cancelled: { who: null, role: null },
 };
 export const roleOfStep = (s) => STEPS[s]?.role ?? null;
+
+/** An OTS spare's tracker step: from PR onwards it is the Sales coordinator's, not the Service coordinator's (0120). */
+export const SALES_SPARE_STEPS = new Set(['coord_pr', 'coord_decide', 'on_hold']);
 
 export const SUBS = [['po_pending', 'PO pending'], ['wip', 'WIP'], ['customer_approval', 'Customer approval pending'], ['spare_required', 'Spare required']];
 export const subName = (s) => SUBS.find(([id]) => id === s)?.[1] ?? '';
@@ -69,19 +75,21 @@ export function statusOf(r) {
     if (r.work_status === 'pending') return r.work_sub ? `Pending · ${subName(r.work_sub)}` : 'Pending';
     return 'With Engineer';
   }
+  if (r.step === 'back') return 'Sent back';
   if (r.step === 'bill') return r.billed === false ? 'Not billed' : 'To bill';
   return `With ${STEPS[r.step]?.who ?? r.step}`;
 }
 /** The badge's colour: the step's role colour while open, green done, red cancelled, amber on hold or not billed. */
-export const toneOf = (r) => (r.step === 'cancelled' ? 'red' : r.done ? 'green' : r.work_status === 'hold' || r.billed === false ? 'amber'
+export const toneOf = (r) => (r.step === 'cancelled' ? 'red' : r.done ? 'green' : r.work_status === 'hold' || r.billed === false || r.step === 'back' ? 'amber'
   : { coord: 'violet', tl: 'yellow', eng: 'orange', bill: 'blue' }[r.step] ?? 'grey');
 
 /** What each event says in the timeline. */
 export const ACTIONS = {
   raise: 'Raised', accept: 'Accepted', to_tl: 'Sent to Team Lead', to_eng: 'Assigned to engineer', status: 'Updated',
   complete: 'Completed', scope_back: 'Excel sent back', bill: 'Billed', not_billed: 'Not billed', cancel: 'Cancelled',
+  send_back: 'Sent back', resend: 'Sent again',
 };
-export const FILE_KIND = { scope: 'Asset scoping Excel', scope_back: 'Excel sent back', inspection: 'Inspection Excel', report: 'Service report' };
+export const FILE_KIND = { scope: 'Asset scoping Excel', scope_back: 'Excel sent back', inspection: 'Inspection Excel', report: 'Service report', photo: 'Photo', order: 'Order copy' };
 
 /* ------------------------------------------------------------- time -- */
 
