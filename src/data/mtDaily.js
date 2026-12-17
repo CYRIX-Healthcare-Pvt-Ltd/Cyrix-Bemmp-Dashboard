@@ -626,6 +626,8 @@ async function bulkSubmitProcess(bulkPayload) {
 
 export const loadDailyMe = () => rpc('mt_log_me');
 export const loadTeam = (from, to) => rpc('mt_log_team', { p_from: from || null, p_to: to || null });
+/** Every engineer the viewer sees, with entries or not (0111). */
+export const loadPeople = () => rpc('mt_log_people');
 
 /** The old sheet's columns, in its order, for All records and the Excel. */
 export const COLUMNS = ['Internal Ticket Number', 'Ticket Status', 'Visit Count', 'Engineer Name', 'ECODE', 'State', 'District', 'Hospital Name',

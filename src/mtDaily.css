@@ -89,6 +89,7 @@
 .mtd-num.is-pending { color: #d97706; }
 .mtd-num.is-done { color: #059669; }
 .mtd-zero { color: var(--text-muted); }
+.mtd-none { color: #dc2626; font-weight: 700; }
 .mtd-link { background: none; border: 0; padding: 0; font: inherit; font-weight: 600; color: var(--text-primary); cursor: pointer; text-align: left; }
 .mtd-filters.is-team { grid-template-columns: 1.4fr repeat(5, 1fr); }
 .mtd-rec-head { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-secondary); }

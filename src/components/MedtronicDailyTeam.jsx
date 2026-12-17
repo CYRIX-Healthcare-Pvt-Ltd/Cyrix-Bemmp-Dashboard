@@ -29,7 +29,7 @@ export function applyFilter(rows, f) {
     && (!s || keys.some((k) => String(r[k] ?? '').toLowerCase().includes(s))));
 }
 
-export function Overview({ rows, onList }) {
+export function Overview({ rows, people = [], onList }) {
   const st = useMemo(() => {
     const done = rows.filter((r) => r['Ticket Status'] === 'Completed');
     const pend = rows.filter((r) => r['Ticket Status'] !== 'Completed');
@@ -44,16 +44,19 @@ export function Overview({ rows, onList }) {
       if (r['Work Status in Field'] !== 'Completed') e.field++;
       if (r['Ticket Status'] === 'Completed') { e.done++; const t = tatOf(r); if (t != null) e.tat.push(t); } else { e.pend++; const a = openDays(r); if (a != null) e.age.push(a); }
     });
+    // Every engineer of the team, those with no entry in the period too, their 0 in red (the user, 10 Dec: Arjun K K
+    // had none in December and was not in the table).
+    people.forEach((p) => { if (!eng[p.code]) eng[p.code] = { code: p.code, name: p.name, total: 0, done: 0, pend: 0, field: 0, visits: 0, tat: [], age: [], none: true }; });
     const by = (k) => Object.entries(rows.reduce((m, r) => { if (r[k]) m[r[k]] = (m[r[k]] || 0) + 1; return m; }, {})).sort((a, b) => b[1] - a[1]);
     return {
       total: rows.length, done: done.length, pend: pend.length, field: rows.filter((r) => r['Work Status in Field'] !== 'Completed').length,
       reasons: Object.entries(reasons).sort((a, b) => b[1] - a[1]),
-      eng: Object.values(eng).sort((a, b) => b.pend - a.pend || b.total - a.total || a.name.localeCompare(b.name)),
+      eng: Object.values(eng).sort((a, b) => (b.none ? 1 : 0) - (a.none ? 1 : 0) || b.pend - a.pend || b.total - a.total || a.name.localeCompare(b.name)),
       calls: by('Type of Call'), works: by('Type of Work'),
     };
-  }, [rows]);
+  }, [rows, people]);
 
-  if (!rows.length) return <p className="mtd-empty">No entries in this period</p>;
+  if (!rows.length && !people.length) return <p className="mtd-empty">No entries in this period</p>;
   const Num = ({ n, f, cls = '' }) => (n ? <button type="button" className={`mtd-num ${cls}`} onClick={() => onList(f)}>{n}</button> : <span className="mtd-zero">0</span>);
   const maxR = st.reasons[0]?.[1] ?? 1;
 
@@ -94,7 +97,7 @@ export function Overview({ rows, onList }) {
               {st.eng.map((e) => (
                 <tr key={e.code}>
                   <td><button type="button" className="mtd-link" onClick={() => onList({ eng: e.code })}>{e.name}</button><small>{e.code}</small></td>
-                  <td><Num n={e.total} f={{ eng: e.code }} /></td>
+                  <td>{e.none ? <span className="mtd-none">0</span> : <Num n={e.total} f={{ eng: e.code }} />}</td>
                   <td><Num n={e.pend} f={{ eng: e.code, status: 'Pending' }} cls="is-pending" /></td>
                   <td><Num n={e.done} f={{ eng: e.code, status: 'Completed' }} cls="is-done" /></td>
                   <td>{e.visits}</td>

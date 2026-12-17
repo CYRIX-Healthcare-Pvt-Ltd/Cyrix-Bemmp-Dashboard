@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import SideNav from './SideNav.jsx';
 import { ProjectMasthead } from './ProjectHome.jsx';
-import { FIELDS, VISIT_FIELDS, loadMyDaily, makeDailyForm, loadDailyMe, loadTeam } from '../data/mtDaily.js';
+import { FIELDS, VISIT_FIELDS, loadMyDaily, makeDailyForm, loadDailyMe, loadTeam, loadPeople } from '../data/mtDaily.js';
 import { Overview, Records, Card } from './MedtronicDailyTeam.jsx';
 import '../medtronic.css';
 import '../calibration.css';
@@ -66,6 +66,8 @@ function TeamSide({ tab, setTab, narrow }) {
   const [rows, setRows] = useState(null);
   const [failed, setFailed] = useState(null);
   const [filter, setFilter] = useState({});
+  const [people, setPeople] = useState([]);
+  useEffect(() => { loadPeople().then((p) => setPeople(p ?? []), () => {}); }, []);
   useEffect(() => {
     let live = true;
     const [f, t] = periodDates(period);
@@ -81,7 +83,7 @@ function TeamSide({ tab, setTab, narrow }) {
       {failed ? <p className="mt-err" role="alert">{failed}</p>
         : !rows ? <div className="status-msg"><div className="loader" aria-hidden="true" /></div>
           : tab === 'over'
-            ? <Overview rows={rows} onList={(f) => { setFilter(f); setTab('all'); }} />
+            ? <Overview rows={rows} people={people} onList={(f) => { setFilter(f); setTab('all'); }} />
             : <Records rows={rows} filter={filter} setFilter={setFilter} label={label} narrow={narrow} />}
     </div>
   );
