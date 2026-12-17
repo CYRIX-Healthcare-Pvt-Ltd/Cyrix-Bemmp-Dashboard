@@ -1537,3 +1537,7 @@ button.qt-bell:hover, button.qt-bell[data-on='true'] { color: var(--role-ink, #f
 .qt-stat-row.is-link { cursor: pointer; } .qt-stat-row.is-link:hover { border-color: var(--text-secondary); }
 .qt-role-tot { font-weight: 800 !important; }
 .qt-stat-tot { border-top: 1px solid var(--control-border); padding-top: 4px; margin-top: 2px; } .qt-stat-tot > span { font-weight: 700; color: var(--text-primary) !important; }
+
+/* GST % per row, a dropdown like the boxes beside it (17 Dec). */
+.qt-lm-rate select { width: 100%; min-width: 0; font: inherit; font-size: 16px; font-weight: 500; color: var(--text-primary); padding: 11px 13px; border-radius: 12px; border: 1px solid var(--control-border); background: var(--control-bg); cursor: pointer; }
+.qt-lm-rate select option { background: var(--surface, #fff); color: var(--text-primary); }

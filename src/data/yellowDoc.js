@@ -1313,14 +1313,20 @@ export function totalsOf(Y, items, gst, lump) {
   const qkey = pr.fields.find((f) => f.qty)?.key;
   const lines = (items ?? []).map((it) => { const p = numIn(it.price); return lump || !qkey ? p : p * (numIn(it[qkey]) || 1); });
   const total = Math.round(lines.reduce((a, b) => a + b, 0) * 100) / 100;
-  const tax = Math.round(total * Number(gst || 0)) / 100;
+  // Each item its own GST % (the user, 17 Dec: "for each item gst may be different"); an item without one has the
+  // quotation's. The GST per rate, highest first: one GST line each on the quotation.
+  const rateOf = (it) => (it?.gst != null && it.gst !== '' ? Number(it.gst) : Number(gst || 0));
+  const by = new Map();
+  (items ?? []).forEach((it, i) => { const r = rateOf(it); by.set(r, (by.get(r) ?? 0) + lines[i]); });
+  const rates = [...by].sort((a, b) => b[0] - a[0]).map(([rate, base]) => ({ rate, base: Math.round(base * 100) / 100, tax: Math.round(base * rate) / 100 }));
+  const tax = by.size > 1 ? Math.round(rates.reduce((a, x) => a + x.tax, 0) * 100) / 100 : Math.round(total * (rates[0]?.rate ?? Number(gst || 0))) / 100;
   // A price by year: each year's own total, GST and total with it (the GST and Total Contract Value rows, by year).
   const byYear = (pr.years ?? []).map((_, j) => {
     const t = Math.round((items ?? []).reduce((a, it) => { const p = numIn(it.years?.[j]); return a + (lump || !qkey ? p : p * (numIn(it[qkey]) || 1)); }, 0) * 100) / 100;
     const x = Math.round(t * Number(gst || 0)) / 100;
     return { total: t, tax: x, with: Math.round((t + x) * 100) / 100 };
   });
-  return { lines, total, tax, with: Math.round((total + tax) * 100) / 100, byYear };
+  return { lines, total, tax, with: Math.round((total + tax) * 100) / 100, byYear, rates, rateOf };
 }
 /** An item's price as the sum of its years (a price by year), else as typed. */
 export const yearSum = (years) => String(Math.round((years ?? []).reduce((a, v) => a + numIn(v), 0) * 100) / 100);
@@ -1872,7 +1878,7 @@ export async function fillYellow(file, Y0, v) {
   const items = itemsOf(Y, v.items, rows);
   const tot = totalsOf(Y, items, v.gst, v.lump);
   // The template's GST % written in its yellow ("18% GST", "GST @ 18%") follows the Tax % chosen (the user, 25 Nov).
-  const was = Y.price?.gst; const now = Number(v.gst);
+  const was = Y.price?.gst; const now = tot.rates?.length > 1 ? NaN : Number(tot.rates?.[0]?.rate ?? v.gst);
   const gstText = (s) => (was == null || !Number.isFinite(now) || now === Number(was) ? s : String(s)
     .replace(new RegExp(`\\b${was}(\\s*%\\s*)(?=(i|c|s)?gst\\b|tax\\b)`, 'gi'), `${now}$1`)
     // "GST @ 18%", "GST@18%", "Tax 18 %", "Tax (18%)" (the CT template's heading, 25 Nov).
@@ -1937,14 +1943,14 @@ export async function fillYellow(file, Y0, v) {
           // The serial number, also under a heading that does not say so (Nahas: "S/N" over 1).
           if ((SERIAL.test(h) || k === 0) && /^\d+\.?$/.test(t)) { setPara(doc, ps.find((x) => textOf(x).trim()) ?? ps[0], String(i + 1) + (t.endsWith('.') ? '.' : '')); return; }
           // Worked-out cells of a row (GST %, GST amount, row total) where the template has figures in them.
-          const line = tot.lines[i] ?? 0; const tax = Math.round(line * Number(v.gst || 0)) / 100;
+          const line = tot.lines[i] ?? 0; const rate = tot.rateOf(it); const tax = Math.round(line * rate) / 100;
           const fig = ps.find((x) => /\d/.test(textOf(x)));
           if (!fig) return;
           // A cell holding "18%" is the rate (AV Mult's GST column); a "%" column holding an amount is the GST (Tata's
           // "GST @5%" over 667, 25 Nov).
           const kind0 = colKind(pr.cols, k, pr.price);
           const kind = kind0 && /%/.test(t) ? 'rate' : kind0 === 'rate' ? 'tax' : kind0;
-          if (kind === 'rate') setPara(doc, fig, `${Number(v.gst || 0)}%`);
+          if (kind === 'rate') setPara(doc, fig, `${rate}%`);
           else if (kind) setPara(doc, fig, moneyLike(textOf(fig).trim(), kind === 'tax' ? tax : kind === 'with' ? line + tax : line));
         });
         // No Annexure rows: the line pointing to it goes (the user, 19 Nov).
@@ -2001,10 +2007,21 @@ export async function fillYellow(file, Y0, v) {
           }
           continue;
         }
-        const vc = vi != null ? tcs[vi] : null;
-        if (vc) { const ps = all(vc, 'w:p').filter((p) => /\d/.test(textOf(p))); if (ps[0]) setPara(doc, ps[0], moneyLike(textOf(ps[0]).trim(), tot[kind])); }
-        const lc = tcs.find((c) => /[a-z]/i.test(textOf(c)));
-        if (kind === 'tax' && lc) for (const x of all(lc, 'w:t')) x.textContent = x.textContent.replace(/\d+(\.\d+)?\s*%/, `${Number(v.gst || 0)}%`);
+        // Items at different GST %: the GST row once per rate, each "GST 5%" with its own figure (the user, 17 Dec).
+        const each = kind === 'tax' && tot.rates.length > 1 ? tot.rates : [{ rate: tot.rates[0]?.rate ?? Number(v.gst || 0), tax: tot[kind] }];
+        const blank = tr.cloneNode(true); let after = tr;
+        each.forEach((x, n) => {
+          const row = n ? blank.cloneNode(true) : tr;
+          if (n) { after.parentNode.insertBefore(row, after.nextSibling); after = row; }
+          const cs = kids(row, 'w:tc');
+          const vc = vi != null ? cs[vi] : null;
+          if (vc) { const ps = all(vc, 'w:p').filter((p) => /\d/.test(textOf(p))); if (ps[0]) setPara(doc, ps[0], moneyLike(textOf(ps[0]).trim(), kind === 'tax' ? x.tax : tot[kind])); }
+          const lc = cs.find((c) => /[a-z]/i.test(textOf(c)));
+          if (kind !== 'tax' || !lc) return;
+          const ts = all(lc, 'w:t'); const hit = ts.find((w) => /\d+(\.\d+)?\s*%/.test(w.textContent));
+          if (hit) hit.textContent = hit.textContent.replace(/\d+(\.\d+)?\s*%/, `${x.rate}%`);
+          else if (each.length > 1 && ts.length) ts[ts.length - 1].textContent = `${ts[ts.length - 1].textContent.replace(/\s+$/, '')} ${x.rate}%`;
+        });
       }
     }
 

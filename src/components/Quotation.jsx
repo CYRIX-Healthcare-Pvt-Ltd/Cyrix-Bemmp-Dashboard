@@ -1308,7 +1308,8 @@ function docSums(d) {
 /** Excl. tax: the saved grand total less its GST; else the quotation's own lines. Unknown GST → blank, never a guess. */
 function costOf(doc, total) {
   const g = doc?.gst == null || doc.gst === '' ? NaN : Number(doc.gst);
-  if (total != null && Number.isFinite(g)) return Math.round((Number(total) / (1 + g / 100)) * 100) / 100;
+  const mixed = doc?.v === 2 && new Set((doc.items ?? []).map((i) => (i.gst != null && i.gst !== '' ? Number(i.gst) : g))).size > 1;
+  if (total != null && !mixed && Number.isFinite(g)) return Math.round((Number(total) / (1 + g / 100)) * 100) / 100;
   const t = doc ? docSums(doc) : null;
   return t && Number(t.total) > 0 ? Math.round(Number(t.total) * 100) / 100 : null;
 }
@@ -5177,7 +5178,7 @@ function YellowMaker({ r, start, onClose, onMade }) {
   const doc = (forSave) => {
     const ref = roleOf('ref'); const date = roleOf('date');
     return {
-      v: 2, tpl: q.tpl, tplPath: q.tplPath, Y, f: q.f, rows: q.rows, gst: Number(q.gst), lump: q.lump, clientOwn: q.clientOwn, hide: q.hide ?? [],
+      v: 2, tpl: q.tpl, tplPath: q.tplPath, Y, f: q.f, rows: q.rows, gst: Y.price?.years ? Number(q.gst) : Number(totals.rateOf(q.items[0])), lump: q.lump, clientOwn: q.clientOwn, hide: q.hide ?? [],
       ...(Array.isArray(q.terms) ? { terms: q.terms.map((t) => t.trim()).filter(Boolean), termsOrig: q.termsOrig } : {}),
       ...(Array.isArray(q.tsec) ? { tsec: q.tsec.map((s) => ({ head: s.head, items: s.items.map((t) => t.trim()).filter(Boolean) })), tsecOrig: q.tsecOrig } : {}),
       // Each item's words kept as one line too, for the search of Quotations.
@@ -5302,16 +5303,24 @@ function YellowMaker({ r, start, onClose, onMade }) {
                           <input inputMode="decimal" value={it.price ?? ''} onChange={(e) => setItem(i, 'price', e.target.value.replace(/[^0-9.]/g, ''))} placeholder="0.00" />
                         </label>
                       )}
+                      {/* GST % in the row, a dropdown to save room (the user, 17 Dec: "for each item gst may be different"). */}
+                      {!Y.price.years && (
+                        <label className="pm-in qt-lm-rate"><span>GST %</span>
+                          <select value={String(totals.rateOf(it))} onChange={(e) => setItem(i, 'gst', e.target.value)}>
+                            {[...new Set([...TAXES, totals.rateOf(it)])].map((g) => <option key={g} value={String(g)}>{g}%</option>)}
+                          </select>
+                        </label>
+                      )}
                       {!q.lump && Y.price.qty != null && <p className="qt-mi-tot"><span>Amount</span><b>{money(totals.lines[i]) || '₹0'}</b></p>}
                     </div>
                   </section>
                 ))}
-                <button type="button" className="qt-camera qt-qadd-btn qt-maker-add" onClick={() => set('items', [...q.items, { key: Math.random(), price: '', ...Object.fromEntries(own.map((x) => [x.key, ''])) }])}>
+                <button type="button" className="qt-camera qt-qadd-btn qt-maker-add" onClick={() => set('items', [...q.items, { key: Math.random(), price: '', gst: String(totals.rateOf(q.items[q.items.length - 1])), ...Object.fromEntries(own.map((x) => [x.key, ''])) }])}>
                   <Icon d={I.plus} size={18} /><span>Add item</span>
                 </button>
               </div>
             )}
-            {Y.price && <div className="qt-lm-gst"><TaxChips value={q.gst} onChange={(v) => set('gst', v)} /></div>}
+            {Y.price?.years && <div className="qt-lm-gst"><TaxChips value={q.gst} onChange={(v) => set('gst', v)} /></div>}
             {Y.list && (
               <div className="qt-maker-items qt-bl-list">
                 <h3 className="qt-bl-h">{Y.list.title || 'Annexure'}{q.rows.length ? ` · ${q.rows.length}` : ''}</h3>
@@ -5364,11 +5373,14 @@ function YellowMaker({ r, start, onClose, onMade }) {
             {Y.price && (
               <div className="qt-maker-sum">
                 {/* Each figure can be taken off the quotation and put back (the user, 1 Dec). */}
-                {[['total', 'Total', money(totals.total) || '₹0'], ['tax', `GST ${Number(q.gst) || 0}%`, money(totals.tax) || '₹0'], ['with', 'Grand total', money(totals.with) || '₹0'], ['words', 'In words', inWords(totals.with)]].map(([k, label, val]) => {
+                {/* One GST line per rate when the items differ (the user, 17 Dec), each saying what it is on. */}
+                {[['total', 'Total', money(totals.total) || '₹0'],
+                  ...(totals.rates.length > 1 ? totals.rates.map((x, n) => ['tax', `GST ${x.rate}% on ${money(x.base) || '₹0'}`, money(x.tax) || '₹0', n]) : [['tax', `GST ${totals.rates[0]?.rate ?? (Number(q.gst) || 0)}%`, money(totals.tax) || '₹0']]),
+                  ['with', 'Grand total', money(totals.with) || '₹0'], ['words', 'In words', inWords(totals.with)]].map(([k, label, val, n]) => {
                   const off = (q.hide ?? []).includes(k);
                   const flip = () => set('hide', off ? (q.hide ?? []).filter((x) => x !== k) : [...(q.hide ?? []), k]);
                   return (
-                    <div key={k} className={`qt-maker-fig${k === 'with' ? ' qt-maker-grand' : ''}${k === 'words' ? ' is-words' : ''}${off ? ' is-off' : ''}`}>
+                    <div key={k + (n ?? '')} className={`qt-maker-fig${k === 'with' ? ' qt-maker-grand' : ''}${k === 'words' ? ' is-words' : ''}${off ? ' is-off' : ''}`}>
                       <span>{label}</span><b>{val}</b>
                       <button type="button" className="qt-maker-fig-x" onClick={flip} aria-label={off ? `Show ${label}` : `Remove ${label}`} title={off ? 'Show on the quotation' : 'Remove from the quotation'}>{off ? '+' : '×'}</button>
                     </div>
