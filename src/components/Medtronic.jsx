@@ -323,6 +323,8 @@ function Dashboard({ tickets: allTickets, tatTickets, lead, role, team, onList, 
     const stage = (id) => tickets.filter((t) => stageOf(t) === id);
     const open = tickets.filter((t) => !t.closed_by && t.status === 'open');
     const completed = allTickets.filter((t) => t.closed_by && inPeriod(t.closed_on, period));
+    // Completed as Medtronic's own data says (the user, 17 Dec): left the TM in the period.
+    const mtDone = allTickets.filter((t) => t.mt_closed_on && inPeriod(t.mt_closed_on, period));
 
     const ages = AGE_BANDS.map((b) => ({ label: b.label, n: 0, tint: null }));
     for (const t of open) {
@@ -333,9 +335,10 @@ function Dashboard({ tickets: allTickets, tatTickets, lead, role, team, onList, 
     ages.forEach((a, i) => { a.tint = ['var(--series-3)', 'var(--series-1)', 'var(--status-warning)', 'var(--series-2)', 'var(--status-critical)'][i]; });
 
     return {
-      open: open.length,
+      // Open as Medtronic says (17 Dec: "how open 1124? completed is 212"): Total = Open + Completed.
+      open: tickets.filter((t) => !t.mt_closed_on).length,
       unassigned: stage('unassigned'), toAccept: stage('to_accept'), toStart: stage('to_start'),
-      pending: stage('pending'), completed,
+      pending: stage('pending'), completed, mtDone,
       purpose: countBy(open, 'purpose'),
       status: countBy(open, 'order_status'),
       ages,
@@ -352,10 +355,12 @@ function Dashboard({ tickets: allTickets, tatTickets, lead, role, team, onList, 
   }, [tickets, allTickets, period, today]);
 
   const manages = role !== 'engineer';
-  const spare = f.pending.filter((t) => t.work_status === 'waiting_spare').length;
+  // Small line inside an engineer tile: how many of them Medtronic has already closed (the user, 17 Dec).
+  const mtNote = (a, more) => [more, (() => { const n = a.filter((t) => t.mt_closed_on).length; return n ? `${n} closed in Medtronic` : null; })()].filter(Boolean).join(' · ') || null;
   // Completion TAT: assigned → completed, averaged over the period's completions (the user, 23 Nov).
   const mean = (a) => (a.length ? Math.round(a.reduce((x, y) => x + y, 0) / a.length) : null);
-  const totalTat = mean(f.completed.map((t) => tatOf(t).total).filter((v) => v != null));
+  // Completion TAT: created → closed in Medtronic (17 Dec); Job stays our engineer's.
+  const totalTat = mean(f.mtDone.map((t) => (t.created_on ? (Date.parse(`${t.mt_closed_on}T23:59:59+05:30`) - Date.parse(t.created_on)) / 1000 : null)).filter((v) => v != null && v >= 0));
   const jobTat = mean(f.completed.map((t) => tatOf(t).job).filter((v) => v != null));
 
   return (
@@ -382,34 +387,44 @@ function Dashboard({ tickets: allTickets, tatTickets, lead, role, team, onList, 
         {action}
       </div>
 
+      {/* Two rows, each adding up on its own (the user, 17 Dec: "does it feel confusing?"): Medtronic's own state, then our engineers' work. */}
+      <p className="mt-tiles-head">Medtronic</p>
       <div className="mt-tiles is-stages">
-        {/* Total and Open first (the user, 1 Dec: "where is total and open calls?"). */}
         <Tile i={0} label="Total" value={tickets.length} tint="var(--text-secondary)"
               onClick={() => onList('all')}
               icon={<Ico d={<><rect x="4" y="4" width="16" height="16" rx="3" /><path d="M8 9h8M8 13h8M8 17h5" /></>} />} />
         <Tile i={0} label="Open" value={f.open} tint="var(--series-3)"
-              onClick={() => onList('all')}
+              onClick={() => onList(`all|||open|${period.id}|${period.from}|${period.to}`)}
               icon={<Ico d={<><path d="M4 7h16v12H4z" /><path d="M9 7V5h6v2" /></>} />} />
+        <Tile i={1} label="Closed" value={f.mtDone.length} tint="var(--status-good)"
+              onClick={() => onList('all|||closed|all||')}
+              icon={<Ico d={<><circle cx="12" cy="12" r="8.5" /><path d="M8 12.5l2.7 2.7L16.5 9.5" /></>} />} />
+        <Tile i={2} dur label="Closing TAT" value={fmtDur(totalTat)} tint="var(--series-5)"
+              onClick={() => onList('all|||closed|all||')}
+              icon={<Ico d={<><path d="M6 3.5h12M6 20.5h12" /><path d="M7.5 3.5c0 4 9 5 9 8.5s-9 4.5-9 8.5M16.5 3.5c0 4-9 5-9 8.5s9 4.5 9 8.5" /></>} />} />
+      </div>
+      <p className="mt-tiles-head">Our engineers</p>
+      <div className="mt-tiles is-stages">
         {manages && (
-          <Tile i={0} label="Not assigned" value={f.unassigned.length} tint="var(--status-warning)"
+          <Tile i={0} label="Not assigned" value={f.unassigned.length} tint="var(--status-warning)" note={mtNote(tickets.filter((t) => !t.engineer_id))}  /* never assigned, closed in Medtronic too (17 Dec: the sums meet 212) */
                 onClick={() => onList('unassigned')}
                 icon={<Ico d={<><circle cx="12" cy="8" r="3.4" /><path d="M4.5 20a7.5 7.5 0 0 1 15 0" /><path d="M18 4l4 4M22 4l-4 4" /></>} />} />
         )}
-        <Tile i={1} label="To accept" value={f.toAccept.length} tint="var(--series-2)"
+        <Tile i={1} label="To accept" value={f.toAccept.length} tint="var(--series-2)" note={mtNote(f.toAccept)}
               onClick={() => onList('to_accept')}
               icon={<Ico d={<><path d="M4 12.5l4.5 4.5L20 6.5" /></>} />} />
-        <Tile i={2} label="To start" value={f.toStart.length} tint="var(--series-1)"
+        <Tile i={2} label="To start" value={f.toStart.length} tint="var(--series-1)" note={mtNote(f.toStart)}
               onClick={() => onList('to_start')}
               icon={<Ico d={<><circle cx="12" cy="12" r="8.5" /><path d="M10 8.5v7l6-3.5z" /></>} />} />
         <Tile i={3} label="Pending" value={f.pending.length} tint="var(--series-4)"
-              note={spare ? `${spare} waiting for spare` : null}
+              note={mtNote(f.pending)}
               onClick={() => onList('pending')}
               icon={<Ico d={<><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></>} />} />
-        <Tile i={4} label="Completed" value={f.completed.length} tint="var(--status-good)"
+        <Tile i={4} label="Closed" value={f.completed.length} tint="var(--status-good)"
+              note={(() => { const n = f.completed.filter((t) => !t.mt_closed_on).length; return n ? `${n} open in Medtronic` : null; })()}
               onClick={() => onList('completed')}
               icon={<Ico d={<><circle cx="12" cy="12" r="8.5" /><path d="M8 12.5l2.7 2.7L16.5 9.5" /></>} />} />
-        <Tile i={5} dur label="Completion TAT" value={fmtDur(totalTat)} tint="var(--series-5)"
-              note={jobTat != null ? `Job ${fmtDur(jobTat)}` : null}
+        <Tile i={5} dur label="Job TAT" value={fmtDur(jobTat)} tint="var(--series-5)"
               onClick={() => onList('completed')}
               icon={<Ico d={<><path d="M6 3.5h12M6 20.5h12" /><path d="M7.5 3.5c0 4 9 5 9 8.5s-9 4.5-9 8.5M16.5 3.5c0 4-9 5-9 8.5s9 4.5 9 8.5" /></>} />} />
       </div>
@@ -427,7 +442,7 @@ function Dashboard({ tickets: allTickets, tatTickets, lead, role, team, onList, 
 
       {/* Purpose first, TAT by engineer last (the user, 1 Dec: "tat by eng down and purpose dashboard up"). */}
       <div className="mt-panels">
-        <PurposeBoard tickets={tickets} period={period} manages={manages} onList={onList} />
+        <PurposeBoard tickets={tickets} all={allTickets} period={period} manages={manages} onList={onList} />
         <div className="mt-panel-pair">
         <section className="panel mt-panel" style={{ '--i': 3 }}>
           <h2>Open by age</h2>
@@ -438,7 +453,7 @@ function Dashboard({ tickets: allTickets, tatTickets, lead, role, team, onList, 
           <Bars rows={f.status} tint="var(--series-4)" />
         </section>
         </div>
-        <EngineerTat tickets={tatTickets ?? tickets} team={team} period={period} manages={manages || lead} lead={lead} />
+        <EngineerTat tickets={tatTickets ?? tickets} team={team} period={period} manages={manages || lead} lead={lead} onList={onList} />
       </div>
     </div>
   );
@@ -456,7 +471,7 @@ const STAGES = [
   ['pending', 'Pending', 'var(--series-4)'],
 ];
 const PURPOSE_TINTS = ['#2563eb', '#db2777', '#059669', '#7c3aed', '#ea580c', '#0891b2', '#ca8a04', '#dc2626', '#4f46e5', '#0d9488'];
-function PurposeBoard({ tickets, period, manages, onList }) {
+function PurposeBoard({ tickets, all, period, manages, onList }) {
   const today = todayIst();
   const stages = STAGES.filter(([id]) => manages || id !== 'unassigned');
   const rows = useMemo(() => {
@@ -470,15 +485,21 @@ function PurposeBoard({ tickets, period, manages, onList }) {
         r.by[st] = (r.by[st] ?? 0) + 1;
         if (closeBy(t, today).late) r.late += 1;
       }
-      if (t.closed_by && inPeriod(t.closed_on, period)) {
+    }
+    // Closed as Medtronic's own data says (the user, 17 Dec): left the TM in the period, whenever created (as the Completed tile);
+    // TAT created → closed there.
+    for (const t of all ?? tickets) {
+      if (t.mt_closed_on && inPeriod(t.mt_closed_on, period)) {
+        const k = t.purpose || '—';
+        const r = m.get(k) ?? m.set(k, { name: k, open: 0, by: {}, late: 0, done: 0, tat: [] }).get(k);
         r.done += 1;
-        const v = tatOf(t).total;
-        if (v != null) r.tat.push(v);
+        const v = t.created_on ? (Date.parse(`${t.mt_closed_on}T23:59:59+05:30`) - Date.parse(t.created_on)) / 1000 : null;
+        if (v != null && v >= 0) r.tat.push(v);
       }
     }
     return [...m.values()].filter((r) => r.open || r.done)
       .sort((a, b) => b.open - a.open || b.done - a.done || a.name.localeCompare(b.name));
-  }, [tickets, period, today]);
+  }, [tickets, all, period, today]);
   const open = rows.reduce((n, r) => n + r.open, 0);
   // No two purposes share a colour: each takes the next by name, A to Z (the user, 1 Dec).
   const tintOf = useMemo(() => {
@@ -513,7 +534,7 @@ function PurposeBoard({ tickets, period, manages, onList }) {
               </span>
               <span className="mt-purpose-foot">
                 <span className={r.late ? 'is-late' : ''}>Past Medtronic date <b>{r.late}</b></span>
-                <span>Completed <b>{r.done}</b>{r.tat.length ? <> · TAT <b>{fmtDur(avg(r.tat))}</b></> : null}</span>
+                <span>Closed in Medtronic <b>{r.done}</b>{r.tat.length ? <> · TAT <b>{fmtDur(avg(r.tat))}</b></> : null}</span>
               </span>
               {open > 0 && <span className="mt-purpose-share">{Math.round((r.open * 100) / open)}% of open</span>}
             </button>
@@ -538,7 +559,7 @@ const TAT_COLS = [
 ];
 const istDayOf = (iso) => (iso ? new Date(Date.parse(iso) + 5.5 * 3600000).toISOString().slice(0, 10) : null);
 
-function EngineerTat({ tickets, team, period, manages, lead }) {
+function EngineerTat({ tickets, team, period, manages, lead, onList }) {
   const [sort, setSort] = useState(['name', 'asc']);
   const rows = useMemo(() => {
     const m = new Map();
@@ -622,7 +643,7 @@ function EngineerTat({ tickets, team, period, manages, lead }) {
           </thead>
           <tbody>
             {shown.map((r) => (
-              <tr key={r.code} className="mt-tat-row">
+              <tr key={r.code} className="mt-tat-row is-link" onClick={() => onList?.(`all|||||||${r.code}`)}>
                 {cols.map(([k]) => (
                   <td key={k} className={k === 'name' ? 'mt-strong' : 'mt-num'}>
                     {k === 'name' ? <>{r.name} <span className="mt-muted">({r.code})</span></> : cell(r, k)}
@@ -733,18 +754,18 @@ function Tickets({ tickets: own, teamTickets = [], lead, role, team, startView, 
   // All first (the user, 31 Oct: "ALL, not assigned, open, closed").
   // The engineer's four steps (the user, 23 Nov: "to accept, to start, pending, completed").
   const views = manages
-    ? [['all', 'All'], ['unassigned', 'Not assigned'], ['to_accept', 'To accept'], ['to_start', 'To start'],
+    ? [['all', 'All'], ['open', 'Open'], ['unassigned', 'Not assigned'], ['to_accept', 'To accept'], ['to_start', 'To start'],
       ['pending', 'Pending'], ['completed', 'Completed'], ['closed', 'Closed']]
     : [['to_accept', 'To accept'], ['to_start', 'To start'], ['pending', 'Pending'], ['completed', 'Completed'],
-      ['all', 'All'], ...(lead ? [['team', 'My team']] : [])];
+      ['open', 'Open'], ['all', 'All'], ...(lead ? [['team', 'My team']] : [])];
   // "all|late": a tab and a Close by filter, from the dashboard's cards.
-  const [startTab, startClose, startPurpose] = String(startView ?? '').split('|');
+  const [startTab, startClose, startPurpose, startMt, startMade, startFrom, startTo, startEng] = String(startView ?? '').split('|');
   const [view, setView] = useState(() => {
     if (startTab && views.some(([id]) => id === startTab)) return startTab;
     return views[0][0];
   });
   /** Medtronic's own state: all, still open there, or closed there. */
-  const [mt, setMt] = useState('');
+  const [mt, setMt] = useState(() => (startMt === 'open' || startMt === 'closed' ? startMt : ''));
   const [busyId, setBusyId] = useState(null);
   const [cardErr, setCardErr] = useState(null);
   const step = async (t, fn, text) => {
@@ -753,12 +774,12 @@ function Tickets({ tickets: own, teamTickets = [], lead, role, team, startView, 
     setBusyId(null);
   };
   const [q, setQ] = useState('');
-  const [eng, setEng] = useState('');
+  const [eng, setEng] = useState(startEng ?? '');
   const [purpose, setPurpose] = useState(() => (startPurpose ? [startPurpose] : []));
   /** Created date: All time / This month / Custom From – To (the user, 5 Dec). */
-  const [made, setMade] = useState('all');
-  const [mFrom, setMFrom] = useState('');
-  const [mTo, setMTo] = useState('');
+  const [made, setMade] = useState(() => (['all', 'month', 'custom'].includes(startMade) ? startMade : 'all'));
+  const [mFrom, setMFrom] = useState(startFrom ?? '');
+  const [mTo, setMTo] = useState(startTo ?? '');
   const [due, setDue] = useState(() => (CLOSES.some(([v]) => v === startClose) ? startClose : ''));
   const [sort, setSort] = useState('created-desc');
   /** Closed date: All time / This month / Custom From – To (the user, 19 Nov: "need filters"). */
@@ -770,14 +791,14 @@ function Tickets({ tickets: own, teamTickets = [], lead, role, team, startView, 
   const today = todayIst();
 
   const inMt = useCallback((t) => (mt === 'closed' ? Boolean(t.mt_closed_on) : mt === 'open' ? !t.mt_closed_on : true), [mt]);
-  const inView = useCallback((t) => inMt(t) && (view === 'all' || view === 'team' || stageOf(t) === view), [view, inMt]);
+  const inView = useCallback((t) => inMt(t) && (view === 'all' || view === 'team' || (view === 'open' ? !['completed', 'closed'].includes(stageOf(t)) : stageOf(t) === view)), [view, inMt]);
   /** My team: the lead's people's tickets, every stage, read as a manager reads them. */
   const tickets = view === 'team' ? teamTickets : own;
   const mineView = !manages && view !== 'team';
 
   const counts = useMemo(() => Object.fromEntries(views.map(([id]) => [
     id, id === 'team' ? teamTickets.filter(inMt).length
-      : own.filter((t) => inMt(t) && (id === 'all' || stageOf(t) === id)).length,
+      : own.filter((t) => inMt(t) && (id === 'all' || (id === 'open' ? !['completed', 'closed'].includes(stageOf(t)) : stageOf(t) === id))).length,
   ])), [own, teamTickets, inMt]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Purposes in this tab, with their counts, the same way as the engineers.

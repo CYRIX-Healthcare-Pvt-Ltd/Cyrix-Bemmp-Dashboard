@@ -852,3 +852,9 @@
 .mt-filters .mt-excel { margin-left: auto; flex: none; white-space: nowrap; background: #16a34a; border-color: #16a34a; color: #fff; }
 .mt-filters .mt-excel:hover:not(:disabled) { background: #15803d; border-color: #15803d; }
 @media (max-width: 640px) { .mt-filters .mt-search { flex: 1 1 100%; } }
+
+
+
+.mt-tat-row.is-link { cursor: pointer; }
+.mt-tat-row.is-link:hover td { background: color-mix(in srgb, var(--text-secondary) 8%, transparent); }
+.mt-tiles-head { margin: 4px 0 6px; font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--text-secondary); }
