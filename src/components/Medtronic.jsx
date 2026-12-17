@@ -414,8 +414,9 @@ function Dashboard({ tickets: allTickets, tatTickets, lead, role, team, onList, 
       <p className="mt-tiles-head">Our engineers</p>
       <div className="mt-tiles is-stages">
         {manages && (
-          <Tile i={0} label="Not assigned" value={f.unassigned.length} tint="var(--status-warning)" note={mtNote(tickets.filter((t) => !t.engineer_id))}  /* never assigned, closed in Medtronic too (17 Dec: the sums meet 212) */
-                onClick={() => onList('unassigned')}
+          /* Every ticket never assigned, those Medtronic closed too (the user, 17 Dec: "show 50 and 27 closed"); a press lists them all. */
+          <Tile i={0} label="Not assigned" value={tickets.filter((t) => !t.engineer_id).length} tint="var(--status-warning)" note={mtNote(tickets.filter((t) => !t.engineer_id))}
+                onClick={() => onList(`all||||${period.id}|${period.from}|${period.to}|-`)}
                 icon={<Ico d={<><circle cx="12" cy="8" r="3.4" /><path d="M4.5 20a7.5 7.5 0 0 1 15 0" /><path d="M18 4l4 4M22 4l-4 4" /></>} />} />
         )}
         <Tile i={1} label="To accept" value={f.toAccept.length} tint="var(--series-2)" note={mtNote(f.toAccept)}
