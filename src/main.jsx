@@ -1,7 +1,9 @@
+import { keepListPlace } from './data/keepListPlace.js'
 import { startSessionGuard } from './data/sessionGuard.js'
 import { supabase } from './data/supabase.js'
 import { startErrorReporting } from './data/reportErrors.js'
 import { startMaintenance } from './data/maintenance.js'
+keepListPlace(); // back to a list lands where you were (17 Dec)
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 // Bundled rather than fetched from a CDN, and bundled at all: the

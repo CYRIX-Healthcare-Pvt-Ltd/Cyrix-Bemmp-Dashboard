@@ -94,7 +94,15 @@ export default function MedtronicApp(props) {
   const { profile, narrow, onSignOut, onProjects } = props;
   const [daily, setDaily] = useState(null);
   // ?open=mt&part=daily (the old Google app's link) opens the Daily tracker straight away.
-  const [part, setPart] = useState(() => { try { return new URLSearchParams(window.location.search).get('part') === 'daily' ? 'mtd' : null; } catch { return null; } });
+  // A reload stays on the part last opened (the user, 17 Dec: "why on reload it is going back?"); kept for this tab only.
+  const [part, setPartState] = useState(() => {
+    try {
+      if (new URLSearchParams(window.location.search).get('part') === 'daily') return 'mtd';
+      const kept = sessionStorage.getItem('mt-part');
+      return kept === 'mt' || kept === 'mtd' ? kept : null;
+    } catch { return null; }
+  });
+  const setPart = (v) => { setPartState(v); try { if (v) sessionStorage.setItem('mt-part', v); else sessionStorage.removeItem('mt-part'); } catch { /* refused storage: no memory */ } };
   useEffect(() => { let live = true; loadDailyOpen().then((v) => { if (live) setDaily(Boolean(v)); }); return () => { live = false; }; }, []);
 
   if (daily === null) return <div className="status-msg"><div className="loader" aria-hidden="true" /></div>;
