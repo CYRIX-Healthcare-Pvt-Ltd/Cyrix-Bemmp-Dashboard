@@ -759,6 +759,9 @@ export function GridCell({ fieldKey, value, kind, options, tones, disabled, lock
       className={`grid-cell${shown ? '' : ' is-nil'}`}
       title={shown ? String(shown) : undefined}
       disabled={disabled}
+      // Opened on the press, not on letting go: closing the cell being left shrinks its row, the rows below move up, and
+      // the release landed on the next ticket, so the remark went to the wrong one (the user, 18 Dec).
+      onMouseDown={(e) => { if (e.button === 0) { e.preventDefault(); setEditing(true); } }}
       onClick={() => setEditing(true)}
       /*
        * Opened by intent, never by arriving.

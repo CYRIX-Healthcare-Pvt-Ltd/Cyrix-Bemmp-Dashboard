@@ -449,6 +449,8 @@ export async function loadProcLinks(state) {
   if (error) throw error;
   const byTicket = new Map();
   for (const x of data ?? []) {
+    // A rejected PI is not linked (the user, 18 Dec).
+    if (/^rejected$/i.test(x.status ?? '') || x.dm?.status === 'rejected') continue;
     byTicket.set(x.t, [...(byTicket.get(x.t) ?? []), x]);
     if (x.pi) PROC.set(x.pi.toUpperCase(), x);
     if (x.pr?.no) PROC.set(String(x.pr.no), x);
