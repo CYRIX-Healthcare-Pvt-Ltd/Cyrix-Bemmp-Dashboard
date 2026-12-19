@@ -342,6 +342,9 @@
 .qt-bell-list strong { color: var(--text-primary); font-size: 14px; }
 .qt-bell-list span { font-size: 13px; }
 .qt-bell-list time { font-size: 12px; color: var(--text-muted); }
+.qt-bell-list li { position: relative; }
+.qt-bell-list li > button:first-child { padding-right: 36px; }
+.qt-bell-list .qt-bell-x { position: absolute; top: 6px; right: 4px; width: 28px; height: 28px; padding: 0; display: grid; place-items: center; font-size: 18px; line-height: 1; color: var(--text-muted); }
 
 /* No up/down arrows on number boxes: − and + do that (the user, 11 Nov). */
 :is(.qt-raise, .qt-action, .qt-modal-body, .qt-settings) input[type='number'] { -moz-appearance: textfield; appearance: textfield; }

@@ -1758,6 +1758,9 @@ function Bell({ onOpen }) {
                   <button type="button" onClick={() => { setOpen(false); const q = new URL(m.url ?? '', window.location.origin).searchParams.get('q'); if (q) onOpen(q); }}>
                     <strong>{m.title}</strong><span>{m.body}</span><time>{whenText(m.created_at)}</time>
                   </button>
+                  {/* Only this message goes (the user, 19 Dec). */}
+                  <button type="button" className="qt-bell-x" aria-label="Remove" title="Remove"
+                    onClick={() => { setMsgs((l) => l.filter((x) => x.id !== m.id)); supabase.rpc('dismiss_message', { p_id: m.id }).then(({ error }) => { if (error) load(); }); }}>×</button>
                 </li>
               ))}</ul>
             )}
